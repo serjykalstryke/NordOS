@@ -2,6 +2,7 @@
 #include "applicationscope.h"
 #include "chromiumswitches.h"
 
+#include "base/application_bundle.h"
 #include "base/application_registry.h"
 #include "base/event_loop.h"
 #include "base/file.h"
@@ -71,6 +72,14 @@ uint32_t AppRuntime::launchApplication(const std::string &appId, const std::vect
                 name.resize(dot);
             entry = registry.byId(name);
         }
+    }
+
+    // While nothing runs bundles, a bundle has no command, or no entry until read.
+    const bool bundle = entry ? entry->bundle : !base::bundle::bundlePath(appId).empty();
+    if (bundle && !registry.runsBundles()) {
+        if (offerBundleRunner)
+            offerBundleRunner(entry ? entry->path : appId, activationToken);
+        return 0;
     }
 
     if (!entry) {
@@ -177,15 +186,11 @@ bool AppRuntime::quitByPid(uint32_t pid)
 // rest of its application, such as helpers it started.
 bool AppRuntime::forceQuitByPid(uint32_t pid)
 {
-    const auto it = m_instances.find(pid);
-    if (it == m_instances.end())
+    if (!isSafeTarget(pid))
         return false;
-    // The scope exists only for an id the registry knows; see startProcess().
-    const auto entry = base::ApplicationRegistry::instance().byId(it->second.appId);
-    if (!entry)
-        return false;
-    ApplicationScope::killAll(ApplicationScope::unitName(entry->id, pid));
-    return true;
+    // By the scope's name, not m_instances: a restarted runtime has lost the
+    // applications started before it.
+    return ApplicationScope::killAllOf(pid);
 }
 
 bool AppRuntime::terminate(uint32_t pid)

@@ -36,7 +36,9 @@ public:
     std::string languageCode() const;
     void setLanguage(const std::string &code);
     std::vector<std::string> preferredLanguages() const;
-    void setPreferredLanguages(const std::vector<std::string> &codes);
+    // A new primary language posts a notice that applications may need a
+    // restart, unless `notify` is off, as for a program that relabels itself.
+    void setPreferredLanguages(const std::vector<std::string> &codes, bool notify = true);
 
     // The region chosen in [Region], else the system's, such as "SG".
     std::string region() const;
@@ -64,6 +66,8 @@ public:
     // Gives this process the new language variables, before its own text
     // follows; base::SessionLanguage::apply() unless set.
     std::function<void(const std::map<std::string, std::string> &variables)> applyEnvironment;
+    // Hands the user's language environment to the display manager for the login screen.
+    std::function<void(const std::map<std::string, std::string> &variables)> updateLoginLanguage;
     // Asks cutefish-locales for a locale the system lacks; `done` tells
     // whether it is there now.
     std::function<cutefish::base::dbus::PendingCall(const std::string &locale, std::function<void(bool)> done)>

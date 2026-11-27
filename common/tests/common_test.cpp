@@ -38,6 +38,56 @@ TEST(LanguageEnvironment, messagesStopAtEnglish)
     EXPECT_EQ(environment["HOME"], "/home/test");
 }
 
+TEST(LanguageEnvironment, portugueseFallsBackToBrazilianCatalogs)
+{
+    Environment portugal;
+    language::apply(portugal, {"pt_PT"});
+    EXPECT_EQ(portugal["LANGUAGE"], "pt_PT:pt_BR");
+
+    Environment ordered;
+    language::apply(ordered, {"pt_AO", "fr_FR", "pt_BR", "en_US", "pt_MZ"});
+    EXPECT_EQ(ordered["LANGUAGE"], "pt_AO:pt_BR:fr_FR:en_US");
+
+    Environment brazil;
+    language::apply(brazil, {"pt_BR", "es_MX"});
+    EXPECT_EQ(brazil["LANGUAGE"], "pt_BR:es_MX");
+
+    Environment others;
+    language::apply(others, {"es_MX", "fr_CA", "de_AT"});
+    EXPECT_EQ(others["LANGUAGE"], "es_MX:fr_CA:de_AT");
+}
+
+TEST(LanguageEnvironment, chineseFallsBackToTheCatalogOfItsScript)
+{
+    Environment taiwan;
+    language::apply(taiwan, {"zh_Hant_TW"});
+    EXPECT_EQ(taiwan["LANGUAGE"], "zh_TW");
+
+    Environment hongKong;
+    language::apply(hongKong, {"zh_Hant_HK"});
+    EXPECT_EQ(hongKong["LANGUAGE"], "zh_HK:zh_TW");
+
+    Environment macau;
+    language::apply(macau, {"zh_Hant_MO"});
+    EXPECT_EQ(macau["LANGUAGE"], "zh_MO:zh_HK");
+
+    Environment china;
+    language::apply(china, {"zh_Hans_CN"});
+    EXPECT_EQ(china["LANGUAGE"], "zh_CN");
+
+    Environment bare;
+    language::apply(bare, {"zh"});
+    EXPECT_EQ(bare["LANGUAGE"], "zh_CN");
+
+    Environment singapore;
+    language::apply(singapore, {"zh_Hans_SG", "en_US"});
+    EXPECT_EQ(singapore["LANGUAGE"], "zh_SG:zh_CN:en_US");
+
+    Environment malaysia;
+    language::apply(malaysia, {"zh_Hans_MY"});
+    EXPECT_EQ(malaysia["LANGUAGE"], "zh_MY:zh_CN");
+}
+
 TEST(LanguageEnvironment, regionsNameTheirFormatsLocale)
 {
     EXPECT_EQ(language::formatsLocale("zh_Hans_CN", "SG"), "zh_SG.UTF-8");

@@ -7,6 +7,7 @@
 #include "battery/batterywarning.h"
 #include "battery/powersupply.h"
 #include "brightness/brightnessmanager.h"
+#include "bundlerunner/bundlerunner.h"
 #include "clipboard/clipboard.h"
 #include "crash/crashmanager.h"
 #include "locale/language.h"
@@ -15,9 +16,11 @@
 #include "idle/waylandidle.h"
 #include "power/powermanager.h"
 #include "proxy/proxyservice.h"
+#include "softwareupdate/softwareupdate.h"
 
 #include "base/dbus.h"
 #include "base/paths.h"
+#include "dbuscall.h"
 #include "ui/application.h"
 #include "ui/theme.h"
 #include "log.h"
@@ -49,6 +52,18 @@ Application::Application()
     m_language->applyEnvironment = [](const std::map<std::string, std::string> &variables) {
         ui::Application::instance()->setLanguageEnvironment(variables);
     };
+    if (m_system) {
+        m_language->updateLoginLanguage = [this](const std::map<std::string, std::string> &variables) {
+            const dbus::Proxy manager(m_system, "org.cutefish.DisplayManager",
+                                      "/org/cutefish/DisplayManager", "org.cutefish.DisplayManager");
+            const auto done = [](const dbus::Reply &reply) {
+                if (reply.isError() && reply.error().name != "org.freedesktop.DBus.Error.ServiceUnknown")
+                    CF_WARNING(services::log()) << "Cannot hand the language to the login screen:"
+                                                << reply.error().message;
+            };
+            services::callDetached(manager, "SetLanguage", done, variables);
+        };
+    }
     m_language->generateLocale = [this](const std::string &locale, std::function<void(bool)> done) {
         dbus::Proxy locales(m_system, "org.cutefish.Locales", "/org/cutefish/Locales", "org.cutefish.Locales");
         // Generating takes a second or two per locale.
@@ -69,6 +84,8 @@ Application::Application()
     m_permissionManager = std::make_unique<PermissionManager>(m_session);
     m_crashManager = std::make_unique<CrashManager>([this] { return m_themeManager->systemFixedFont(); });
     m_proxyService = std::make_unique<ProxyService>(m_session);
+    m_softwareUpdate = std::make_unique<SoftwareUpdate>(m_system, m_session, m_settings);
+    m_bundleRunner = std::make_unique<BundleRunner>(m_session);
 
     initTrash();
 
@@ -89,6 +106,8 @@ Application::Application()
     published(m_powerManager->publish(), "Power");
     published(m_nightLight->publish(m_session), "NightLight");
     published(m_permissionManager->publish(), "Permissions");
+    published(m_softwareUpdate->publish(), "SoftwareUpdate");
+    published(m_bundleRunner->publish(), "BundleRunner");
 
     if (!m_session || !m_session->requestName("org.cutefish.Services"))
         CF_WARNING(services::log()) << "Cannot own org.cutefish.Services";
@@ -120,6 +139,7 @@ void Application::applyTheme()
     if (!appearance.iconTheme().empty())
         theme.iconTheme = appearance.iconTheme();
     theme.continuousCorners = appearance.continuousCorners();
+    theme.coloredWindowControls = appearance.coloredWindowControls();
     ui::Theme::setCurrent(theme);
 }
 

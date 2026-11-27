@@ -56,6 +56,9 @@ bool Language::publish()
     m_object->addMethod("setPreferredLanguages",
                         [this](const std::vector<std::string> &value) { setPreferredLanguages(value); },
                         {{"value"}, {}});
+    m_object->addMethod("setPreferredLanguagesQuietly",
+                        [this](const std::vector<std::string> &value) { setPreferredLanguages(value, false); },
+                        {{"value"}, {}});
     m_object->addMethod("setRegion", [this](const std::string &value) { setRegion(value); }, {{"value"}, {}});
     m_object->addMethod("setFirstWeekday", [this](int32_t value) { setFirstWeekday(value); }, {{"value"}, {}});
     m_object->addMethod("setMeasurementSystem", [this](const std::string &value) { setMeasurementSystem(value); },
@@ -71,6 +74,8 @@ bool Language::publish()
     m_object->addSignal("languageChanged", "");
     if (!m_object->publish())
         return false;
+    if (updateLoginLanguage)
+        updateLoginLanguage(environment());
     // A language picked before its locale was there, or on another system.
     prepareLocale();
     return true;
@@ -130,7 +135,7 @@ std::string Language::localeName(const std::string &code)
     return *country ? std::string(languageCode) + '_' + country : std::string(languageCode);
 }
 
-void Language::setPreferredLanguages(const std::vector<std::string> &languages)
+void Language::setPreferredLanguages(const std::vector<std::string> &languages, bool notify)
 {
     std::vector<std::string> codes = languages;
     removeAll(codes, std::string());
@@ -151,7 +156,7 @@ void Language::setPreferredLanguages(const std::vector<std::string> &languages)
     publishEnvironment();
     prepareLocale();
 
-    if (!primaryChanged)
+    if (!primaryChanged || !notify)
         return;
 
     m_notification = std::make_unique<Notification>(m_session);
@@ -264,6 +269,8 @@ void Language::publishEnvironment()
         applyEnvironment(activationEnvironment);
     else
         SessionLanguage::apply(activationEnvironment);
+    if (updateLoginLanguage)
+        updateLoginLanguage(activationEnvironment);
     emitLanguageChanged();
 }
 

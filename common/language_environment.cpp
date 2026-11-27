@@ -18,6 +18,7 @@
 #include <locale.h>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <unistd.h>
 
 namespace cutefish::core::language {
@@ -226,6 +227,12 @@ std::vector<std::string> translationLanguages(const std::vector<std::string>& co
 static const char* const kRegionalCategories[] = {"LC_TIME", "LC_NUMERIC", "LC_MONETARY", "LC_MEASUREMENT",
                                                   "LC_PAPER", "LC_ADDRESS", "LC_TELEPHONE", "LC_NAME"};
 
+// Languages whose catalogs are named for one territory, which gettext never
+// reaches from the language's other territories; a territory listed before
+// its language picks the catalog of its script.
+static const std::pair<const char*, const char*> kTerritoryCatalogs[] = {
+        {"pt", "pt_BR"}, {"zh_TW", "zh_TW"}, {"zh_HK", "zh_TW"}, {"zh_MO", "zh_HK"}, {"zh", "zh_CN"}};
+
 void apply(Environment& environment, const std::vector<std::string>& codes, const std::string& region)
 {
     const std::vector<std::string> languages = translationLanguages(codes);
@@ -261,7 +268,18 @@ void apply(Environment& environment, const std::vector<std::string>& codes, cons
         messageLanguages.push_back(language);
         if (language == "en" || language.starts_with("en_") || language.starts_with("en@"))
             break;
+
+        const std::string family = language.substr(0, language.find_first_of("_@"));
+        const std::string territory = language.substr(0, language.find('@'));
+        for (const auto& [name, catalog] : kTerritoryCatalogs) {
+            if (name != family && name != territory)
+                continue;
+            if (language != catalog)
+                messageLanguages.push_back(catalog);
+            break;
+        }
     }
+    removeDuplicates(messageLanguages);
     environment["LANGUAGE"] = strings::join(messageLanguages, ":");
 }
 
