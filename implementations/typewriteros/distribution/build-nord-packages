@@ -126,11 +126,12 @@ if os.environ.get("NORDOS_APPLIANCE_LAYOUT") == "1":
     )
 
     launcher = reference / "MacOS/launch"
-    launcher.write_text(
-        '#!/bin/sh\n'
-        'exec "/ApplicationSpace/NordOS/Applications/Nord Write.app/Contents/MacOS/launch" "$@"\n'
-    )
+    launcher.write_text('#!/bin/sh\nif [ "$#" -eq 1 ]; then\n    case "$1" in\n        /*) exec /usr/local/bin/nord-user-api launch nord-write --document "$1";;\n    esac\nfi\nexec /usr/local/bin/nord-user-api launch nord-write "$@"\n')
     launcher.chmod(0o755)
+
+    desktop_launcher = app / "usr/bin/nord-write"
+    desktop_launcher.unlink()
+    copied(launcher, desktop_launcher)
 
     # Nord Cloud belongs to the native system services.
     cloud_payload = service / "ApplicationSpace/NordOS/System/Services/NordCloud"
