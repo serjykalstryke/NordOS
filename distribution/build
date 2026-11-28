@@ -8,7 +8,7 @@ if (( EUID != 0 )); then
 fi
 
 workspace="$PWD"
-python3 distribution/build-nord-packages
+NORDOS_APPLIANCE_LAYOUT=1 python3 distribution/build-nord-packages
 package_version="$(cat distribution/version)"
 image_file="$workspace/TypewriterOS-Nord-Write-${package_version%%~*}-preview-amd64.iso"
 root="$workspace/rootfs"
@@ -71,16 +71,39 @@ for obsolete in byok-studio obsidian mousepad; do
         chroot "$root" apt-get -y purge "$obsolete"
     fi
 done
-find "$root/Applications" -mindepth 1 -maxdepth 1 -type d ! -name 'Nord Write.app' -exec rm -rf {} +
+# Establish the three NordOS spaces.
+mkdir -p "$root/UserSpace/Home"
+mkdir -p "$root/KernelSpace"
+
+mkdir -p "$root/ApplicationSpace/NordOS/System/"{Libraries,Frameworks,Services,Resources}
+mkdir -p "$root/ApplicationSpace/Linux/"{Applications,System}
+
+# Conventional Debian home path remains a compatibility alias.
+if [[ ! -L "$root/home" ]]; then
+    if [[ -d "$root/home" ]]; then
+        rmdir "$root/home"
+    fi
+    ln -s /UserSpace/Home "$root/home"
+fi
+
+# New accounts inherit the NordOS user environment.
+mkdir -p "$root/etc/skel/"{Applications,Documents,Downloads,Pictures,Music,Videos,Games}
+
 
 if ! chroot "$root" id writer >/dev/null 2>&1; then
-    chroot "$root" useradd -m -s /bin/bash writer
+    chroot "$root" useradd -m -U -d /UserSpace/Home/writer -s /bin/bash writer
 fi
 chroot "$root" groupadd -f --system typewriter-network
 chroot "$root" usermod -s /bin/bash -aG audio,video,render,typewriter-network writer
 chroot "$root" passwd -l root
 chroot "$root" passwd -l writer
-chroot "$root" install -d -o writer -g writer -m 0755 /home/writer/Documents
+for directory in Applications Documents Downloads Pictures Music Videos Games; do
+    chroot "$root" install -d -o writer -g writer -m 0755 "/UserSpace/Home/writer/$directory"
+done
+
+# Refresh the user-facing reference during image construction.
+cp -a "$root/etc/skel/Applications/Nord Write.app" "$root/UserSpace/Home/writer/Applications/"
+chroot "$root" chown -R writer:writer "/UserSpace/Home/writer/Applications/Nord Write.app"
 printf 'typewriter\n' > "$root/etc/hostname"
 printf '127.0.0.1 localhost\n127.0.1.1 typewriter\n::1 localhost ip6-localhost\n' > "$root/etc/hosts"
 printf 'LANG=C.UTF-8\n' > "$root/etc/default/locale"
@@ -96,30 +119,42 @@ rsync -a --chown=root:root --chmod=go-w \
     --exclude=/usr/share/xsessions/ \
     overlay/ "$root/"
 chmod 0440 "$root/etc/sudoers.d/typewriter-install"
-lib="$root/usr/local/lib/typewriter"
+lib="$root/ApplicationSpace/NordOS/System/Libraries/typewriter"
+mkdir -p "$root/usr/local/lib"
+ln -sfn /ApplicationSpace/NordOS/System/Libraries/typewriter "$root/usr/local/lib/typewriter"
 rm -f "$lib/disks.py"
 for module in system/library/*.py; do install -Dm644 "$module" "$lib/library/${module##*/}"; done
 for module in system/platform/linux/*.py; do install -Dm644 "$module" "$lib/platform_linux/${module##*/}"; done
 install -Dm644 system/adapters/sources/debian.py "$lib/adapters/sources/debian.py"
 install -Dm644 system/adapters/execution/linux.py "$lib/adapters/execution/linux.py"
+install -Dm644 system/adapters/execution/nordos.py "$lib/adapters/execution/nordos.py"
 install -Dm755 system/desktop/installer.py "$root/usr/local/bin/typewriter-installer"
 install -Dm755 system/desktop/network.py "$root/usr/local/bin/typewriter-network"
 install -Dm755 system/desktop/web-page.py "$root/usr/local/bin/typewriter-web-page"
 install -Dm755 system/desktop/shortcuts.py "$root/usr/local/bin/typewriter-shortcuts"
 install -Dm644 system/desktop/installer.css "$root/usr/local/share/typewriter/installer.css"
 install -Dm755 system/services/install.py "$root/usr/local/sbin/typewriter-install"
-install -Dm755 system/services/writing-session.py "$root/usr/local/bin/typewriter-writing-session"
-install -Dm755 system/platform/linux/session "$root/usr/local/bin/typewriter-session"
+install -Dm755 system/services/writing-session.py "$root/ApplicationSpace/NordOS/System/Services/typewriter-writing-session"
+ln -sfn /ApplicationSpace/NordOS/System/Services/typewriter-writing-session "$root/usr/local/bin/typewriter-writing-session"
+install -Dm755 system/platform/linux/session "$root/ApplicationSpace/NordOS/System/Services/typewriter-session"
+ln -sfn /ApplicationSpace/NordOS/System/Services/typewriter-session "$root/usr/local/bin/typewriter-session"
 mkdir -p "$root/Applications"
-chroot "$root" ldd /usr/lib/nord-write/editor > "$workspace/editor-dependencies.log"
+chroot "$root" ldd "/ApplicationSpace/NordOS/Applications/Nord Write.app/Contents/Runtime/editor" > "$workspace/editor-dependencies.log"
 if grep -q "not found" "$workspace/editor-dependencies.log"; then
     cat "$workspace/editor-dependencies.log" >&2
     exit 1
 fi
-python3 distribution/record-app-versions.py "$root"
+# Application versions are recorded during native packaging.
+test -z "$(find "$root/ApplicationSpace/Linux" -mindepth 1 ! -type d -print -quit)"
+
+chroot "$root" test -x "/UserSpace/Home/writer/Applications/Nord Write.app/Contents/MacOS/launch"
+chroot "$root" test -x "/ApplicationSpace/NordOS/Applications/Nord Write.app/Contents/Runtime/editor"
+
+echo "NordOS filesystem validation passed."
 printf 'nord-write\n' > "$root/etc/typewriter/writing-app"
 
-install -Dm755 system/services/power "$root/usr/local/bin/typewriter-power"
+install -Dm755 system/services/power "$root/ApplicationSpace/NordOS/System/Services/typewriter-power"
+ln -sfn /ApplicationSpace/NordOS/System/Services/typewriter-power "$root/usr/local/bin/typewriter-power"
 chroot "$root" visudo -c
 chroot "$root" systemctl enable cutefish-dm.service NetworkManager.service
 chroot "$root" systemctl set-default graphical.target
