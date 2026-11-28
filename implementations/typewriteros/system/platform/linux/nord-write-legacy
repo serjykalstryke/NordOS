@@ -1,0 +1,135 @@
+#!/usr/bin/python3
+"""Reopen the 0.1 WebKit profile for exporting pre-native drafts."""
+
+import fcntl
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import subprocess
+import sys
+import time
+from urllib.error import HTTPError, URLError
+from urllib.request import ProxyHandler, build_opener
+
+
+ORIGIN = "http://127.0.0.1:8787"
+HOST = "/opt/nordos-cloud/legacy-host.py"
+SERVER = "/opt/nordos-cloud/cloud/serve.py"
+RUNTIME = "/opt/nordos-cloud/runtime"
+RESOURCES = "/opt/nordos-cloud/applications/Nord Write.app/Contents/Resources"
+backend = None
+window = None
+
+
+def stop(process):
+    if process is None or process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=2)
+
+
+def interrupted(signum, _frame):
+    stop(window)
+    stop(backend)
+    raise SystemExit(128 + signum)
+
+
+def port_is_available():
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.bind(("127.0.0.1", 8787))
+        return True
+    except OSError:
+        return False
+
+
+def service_is_ready(opener):
+    try:
+        with opener.open(ORIGIN + "/api/v1/session", timeout=0.75) as response:
+            if response.status != 200:
+                return False
+            result = json.loads(response.read(16384))
+        token = result.get("csrf_token")
+        if not isinstance(token, str) or len(token) != 43 or "account" not in result:
+            return False
+        with opener.open(ORIGIN + "/", timeout=0.75) as response:
+            return response.status == 200 and b"<title>Nord Write</title>" in response.read(131072)
+    except (OSError, ValueError, HTTPError, URLError):
+        return False
+
+
+def main():
+    global backend, window
+    os.umask(0o077)
+    home = Path.home()
+    base = os.environ.get("XDG_STATE_HOME")
+    base = Path(base) if base and Path(base).is_absolute() else home / ".local/state"
+    state = base / "nordos-cloud"
+    state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    state.chmod(0o700)
+    lock = (state / "nord-write.lock").open("a+")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        # An application activation normally returns to the running GTK window.
+        # The existing launcher retains ownership of its backend process.
+        return subprocess.call(["/usr/bin/python3", HOST])
+    for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(signum, interrupted)
+    log_path = state / "nord-write-session.log"
+    mode = "w" if log_path.exists() and log_path.stat().st_size > 5 * 1024 * 1024 else "a"
+    opener = build_opener(ProxyHandler({}))
+    with log_path.open(mode, encoding="utf-8") as log:
+        log_path.chmod(0o600)
+        while True:
+            error = None
+            if not port_is_available():
+                error = "The local writing service is already in use. Close another copy of Nord Write, then choose Try again. Your saved documents remain on this device."
+            else:
+                environment = dict(os.environ)
+                environment["PYTHONPATH"] = RUNTIME
+                environment["NORD_WRITE_RESOURCES"] = RESOURCES
+                try:
+                    backend = subprocess.Popen(["/usr/bin/python3", SERVER, "--data-dir", str(state), "--port", "8787"],
+                                               env=environment, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                               close_fds=True)
+                    ready = False
+                    deadline = time.monotonic() + 20
+                    while time.monotonic() < deadline and backend.poll() is None:
+                        if service_is_ready(opener):
+                            time.sleep(0.15)
+                            ready = backend.poll() is None
+                            break
+                        time.sleep(0.15)
+                    if not ready:
+                        error = "Nord Write could not start its document service. Your saved drafts remain on this device. Choose Try again to restart it."
+                except OSError:
+                    error = "Nord Write could not start its document service. Choose Try again to reopen it."
+            command = ["/usr/bin/python3", HOST]
+            if error:
+                stop(backend)
+                backend = None
+                command.extend(["--startup-error", error])
+            try:
+                window = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, close_fds=True)
+                result = window.wait()
+            finally:
+                stop(backend)
+                backend = None
+                window = None
+            if result != 75:
+                return result
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    finally:
+        stop(window)
+        stop(backend)

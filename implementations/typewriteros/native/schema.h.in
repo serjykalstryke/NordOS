@@ -1,0 +1,9 @@
+#pragma once
+
+namespace nordwrite {
+inline constexpr char schema[] = R"SQL(
+@DRAFT_SCHEMA@
+@CLOUD_SCHEMA@
+@PROJECT_SCHEMA@
+)SQL";
+}

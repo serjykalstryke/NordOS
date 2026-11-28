@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <focus>
+    <focusNew>yes</focusNew>
+    <followMouse>no</followMouse>
+  </focus>
+  <desktops><number>1</number></desktops>
+  <keyboard>
+    <keybind key="F1">
+      <action name="ShowMenu"><menu>typewriter-system</menu></action>
+    </keybind>
+    <keybind key="A-Tab">
+      <action name="NextWindow"><dialog>no</dialog></action>
+    </keybind>
+    <keybind key="C-A-w">
+      <action name="Execute"><command>/usr/local/bin/typewriter-network</command></action>
+    </keybind>
+    <keybind key="C-A-S-q">
+      <action name="Execute"><command>/usr/local/bin/typewriter-power poweroff</command></action>
+    </keybind>
+  </keyboard>
+  <mouse/>
+  <menu><file>/etc/typewriter/menu.xml</file></menu>
+  <applications>
+    <application type="normal" class="*">
+      <decor>no</decor>
+      <maximized>yes</maximized>
+    </application>
+  </applications>
+</openbox_config>

@@ -1,0 +1,51 @@
+#!/bin/bash
+set -eu
+
+export XDG_CURRENT_DESKTOP=Cutefish
+export XDG_SESSION_DESKTOP=Typewriter
+export DESKTOP_SESSION=Typewriter
+export XDG_SESSION_TYPE=wayland
+export WAYLAND_DISPLAY=cutefish-0
+export GDK_BACKEND=wayland
+
+unset DISPLAY XAUTHORITY WAYLAND_SOCKET
+
+mkdir -p "$HOME/.local/state/typewriter"
+exec > >(tee -a "$HOME/.local/state/typewriter/session.log") 2>&1
+
+echo "Starting TypewriterOS native Wayland session"
+
+cutefish-compositor \
+    --socket "$WAYLAND_DISPLAY" \
+    --no-xwayland &
+
+compositor=$!
+trap 'kill "$compositor" 2>/dev/null || true' EXIT
+
+for ((i=0; i<200; i++)); do
+    kill -0 "$compositor" || exit 1
+    [[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]] && break
+    sleep 0.1
+done
+
+if [[ ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]]; then
+    echo "Compositor startup failed"
+    exit 1
+fi
+
+dbus-update-activation-environment --systemd \
+    WAYLAND_DISPLAY XDG_CURRENT_DESKTOP || true
+
+udiskie --automount --no-notify --no-tray &
+
+if grep -qw 'typewriter.install=1' /proc/cmdline; then
+    application=(/usr/local/bin/typewriter-installer)
+else
+    application=(/usr/local/bin/typewriter-writing-session --appliance)
+fi
+
+while kill -0 "$compositor" 2>/dev/null; do
+    echo "Launching ${application[*]}"
+    "${application[@]}" || echo "Application exited with error: $?"
+    sleep 2
+done

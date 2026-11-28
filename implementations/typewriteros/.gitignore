@@ -1,0 +1,14 @@
+/rootfs/
+/iso/
+/inputs/
+/diagnostic/
+/build/
+*.iso
+*.img
+*.deb
+*.log
+__pycache__/
+
+/package-staging/
+/editor-dependencies.log
+/power-dependencies.log

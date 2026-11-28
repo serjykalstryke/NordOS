@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Nord Write
+Comment=Write and sync drafts
+Exec=nord-write %f
+Icon=org.nordos.write
+Terminal=false
+Categories=Office;WordProcessor;
+MimeType=text/markdown;text/plain;
+StartupNotify=true
