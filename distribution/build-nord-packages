@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Build independent native desktop and Nord Cloud Debian packages."""
 import os
+import plistlib
 from pathlib import Path
 import shutil
 import subprocess
@@ -84,6 +85,60 @@ for relative in ("Info.plist", "MacOS/launch", "Resources/icon.svg"):
 (app / "usr/bin/nord-write").symlink_to("/Applications/Nord Write.app/Contents/MacOS/launch")
 copied(base / "distribution/nord-write.desktop", app / "usr/share/applications/org.nordos.write.desktop")
 copied(base / app_relative / "Resources/icon.svg", app / "usr/share/icons/hicolor/scalable/apps/org.nordos.write.svg")
+
+if os.environ.get("NORDOS_APPLIANCE_LAYOUT") == "1":
+    native_apps = Path("/ApplicationSpace/NordOS/Applications")
+    native_bundle = native_apps / "Nord Write.app"
+
+    # Actual application payload.
+    backend = app / native_bundle.relative_to("/")
+    backend.parent.mkdir(parents=True, exist_ok=True)
+
+    # Lightweight reference copied into each new user's home.
+    reference = app / "etc/skel/Applications/Nord Write.app/Contents"
+    copy_tree(bundle, reference)
+
+    shutil.move(str(bundle.parent), str(backend))
+
+    runtime = backend / "Contents/Runtime"
+    shutil.move(str(app / "usr/lib/nord-write"), str(runtime))
+
+    # Transitional compatibility paths.
+    (app / "usr/lib/nord-write").symlink_to(
+        "../../ApplicationSpace/NordOS/Applications/Nord Write.app/Contents/Runtime"
+    )
+    (app / "Applications/Nord Write.app").symlink_to(native_bundle)
+
+    for contents in (reference, backend / "Contents"):
+        manifest = contents / "Info.plist"
+        data = plistlib.loads(manifest.read_bytes())
+        data["TypewriterExecution"]["environment"] = "nordos"
+        data["NordOSPayload"] = str(native_bundle)
+        data["CFBundleShortVersionString"] = version
+        manifest.write_bytes(plistlib.dumps(data))
+
+    launcher = backend / "Contents/MacOS/launch"
+    launcher.write_text(
+        launcher.read_text().replace(
+            "/usr/lib/nord-write/editor",
+            '"/ApplicationSpace/NordOS/Applications/Nord Write.app/Contents/Runtime/editor"'
+        )
+    )
+
+    launcher = reference / "MacOS/launch"
+    launcher.write_text(
+        '#!/bin/sh\n'
+        'exec "/ApplicationSpace/NordOS/Applications/Nord Write.app/Contents/MacOS/launch" "$@"\n'
+    )
+    launcher.chmod(0o755)
+
+    # Nord Cloud belongs to the native system services.
+    cloud_payload = service / "ApplicationSpace/NordOS/System/Services/NordCloud"
+    cloud_payload.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(service / "opt/nordos-cloud"), str(cloud_payload))
+    (service / "opt/nordos-cloud").symlink_to(
+        "/ApplicationSpace/NordOS/System/Services/NordCloud"
+    )
 
 for name in ("nordos-cloud", "nord-write"):
     target = base / "inputs" / f"{name}_{version}_amd64.deb"

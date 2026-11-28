@@ -5,6 +5,7 @@ def configure_account(target, username, password):
     root = str(target)
     if username != "writer":
         run("chroot", root, "useradd", "--create-home", "--user-group",
+            "--home-dir", f"/UserSpace/Home/{username}",
             "--shell", "/bin/bash", "--groups", "audio,video,render,typewriter-network", username)
     run("chroot", root, "chpasswd", input=f"{username}:{password}\n")
     config = target / "etc/cutefish-dm.conf"

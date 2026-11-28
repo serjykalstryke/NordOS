@@ -3,7 +3,7 @@ from pathlib import Path
 import plistlib
 
 DEFAULT_APP = "nord-write"
-BUNDLES = Path("/Applications")
+BUNDLES = Path("/ApplicationSpace/NordOS/Applications")
 STARTUP_APP = Path("/etc/typewriter/writing-app")
 
 
