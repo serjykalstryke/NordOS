@@ -1,0 +1,73 @@
+import argparse
+import json
+import sys
+
+from .api import API_VERSION, UserAPI
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="nord-user-api")
+    commands = parser.add_subparsers(
+        dest="command", required=True
+    )
+
+    commands.add_parser("list")
+    commands.add_parser("environments")
+    commands.add_parser("request")
+
+    info = commands.add_parser("info")
+    info.add_argument("application")
+
+    launch = commands.add_parser("launch")
+    launch.add_argument("application")
+    launch.add_argument("--document")
+    launch.add_argument("--appliance", action="store_true")
+
+    args = parser.parse_args()
+
+    try:
+        if args.command == "request":
+            request = json.load(sys.stdin)
+        else:
+            request = {
+                "version": API_VERSION,
+                "operation": {
+                    "list": "applications.list",
+                    "info": "applications.info",
+                    "launch": "applications.launch",
+                    "environments": "environments.list"
+                }[args.command]
+            }
+
+            if args.command in ("info", "launch"):
+                request["application"] = args.application
+
+            if args.command == "launch":
+                request["document"] = args.document
+                request["appliance"] = args.appliance
+
+        result = UserAPI().request(request)
+
+        print(json.dumps({
+            "version": API_VERSION,
+            "ok": True,
+            "result": result
+        }, indent=2))
+
+        if isinstance(result, dict):
+            return int(result.get("exit_code", 0) != 0)
+
+        return 0
+
+    except Exception as error:
+        print(json.dumps({
+            "version": API_VERSION,
+            "ok": False,
+            "error": str(error)
+        }, indent=2))
+
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

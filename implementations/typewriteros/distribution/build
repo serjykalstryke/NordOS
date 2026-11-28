@@ -119,6 +119,41 @@ rsync -a --chown=root:root --chmod=go-w \
     --exclude=/usr/share/xsessions/ \
     overlay/ "$root/"
 chmod 0440 "$root/etc/sudoers.d/typewriter-install"
+
+# Install the shared NordOS User API.
+# Support both standalone and NordOS-integrated builds.
+if [[ -f "$workspace/system/user-api/nord_user_api/api.py" ]]; then
+    api_source="$workspace/system/user-api/nord_user_api"
+else
+    api_source="$workspace/../../system/user-api/nord_user_api"
+fi
+
+for module in __init__.py api.py backends.py cli.py; do
+    if [[ ! -f "$api_source/$module" ]]; then
+        echo "Missing User API module: $module" >&2
+        exit 1
+    fi
+done
+api_target="$root/ApplicationSpace/NordOS/System/Libraries/user-api/nord_user_api"
+
+mkdir -p "$api_target"
+
+for module in "$api_source"/*.py; do
+    install -Dm644 "$module" "$api_target/${module##*/}"
+done
+
+install -Dm755 /dev/stdin "$root/ApplicationSpace/NordOS/System/Services/nord-user-api" <<'USERAPI'
+#!/usr/bin/python3
+import sys
+sys.path.insert(0, "/ApplicationSpace/NordOS/System/Libraries/user-api")
+from nord_user_api.cli import main
+sys.exit(main())
+USERAPI
+
+mkdir -p "$root/usr/local/bin"
+
+ln -sfn /ApplicationSpace/NordOS/System/Services/nord-user-api "$root/usr/local/bin/nord-user-api"
+
 lib="$root/ApplicationSpace/NordOS/System/Libraries/typewriter"
 mkdir -p "$root/usr/local/lib"
 ln -sfn /ApplicationSpace/NordOS/System/Libraries/typewriter "$root/usr/local/lib/typewriter"
