@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Web Page
+Exec=/usr/local/bin/typewriter-web-page %u
+Terminal=false
+NoDisplay=true
+MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;

@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import plistlib
 
-DEFAULT_APP = "byok-studio"
+DEFAULT_APP = "nord-write"
 BUNDLES = Path("/Applications")
 STARTUP_APP = Path("/etc/typewriter/writing-app")
 

@@ -7,8 +7,10 @@ import sys
 
 sys.path.insert(0, "/usr/local/lib/typewriter")
 from adapters.sources import debian
+from library.account import valid_password, valid_username
 from library.applications import STARTUP_APP, applications
-from platform_linux.boot import installer_boot
+from platform_linux.account import configure_account
+from platform_linux.boot import LIVE_ROOT, installer_boot
 from platform_linux.storage import fingerprint, install_disks, install_target, make_bootable
 
 
@@ -16,7 +18,7 @@ def progress(message):
     print(f"Progress: {message}", flush=True)
 
 
-def install(disk, selected, registered):
+def install(disk, selected, registered, username, password):
     with install_target(disk, progress) as target:
         progress(f"Setting up {selected.name}…")
         for app in registered.values():
@@ -32,15 +34,29 @@ def install(disk, selected, registered):
             "usr/local/sbin/typewriter-install",
         ):
             (target / path).unlink()
+        progress("Creating your account…")
+        configure_account(target, username, password)
         progress("Setting up system startup…")
         make_bootable(target)
 
 
+def installer_boot_accounts(database):
+    return {line.split(":", 1)[0] for line in (LIVE_ROOT / "etc" / database).read_text().splitlines()}
+
+
 def main():
-    if os.geteuid() != 0 or len(sys.argv) != 5 or sys.argv[4] != "ERASE" or not installer_boot():
+    if os.geteuid() != 0 or len(sys.argv) != 6 or sys.argv[5] != "ERASE" or not installer_boot():
         raise RuntimeError("Start the installer from the Typewriter USB in EFI mode.")
 
-    disk_path, expected_disk, app_id = sys.argv[1:4]
+    disk_path, expected_disk, app_id, username = sys.argv[1:5]
+    password = sys.stdin.readline(130).removesuffix("\n")
+    if not valid_username(username) or not valid_password(password):
+        raise RuntimeError("Enter a valid username and password.")
+    if username != "writer":
+        for database in ("passwd", "group"):
+            existing = installer_boot_accounts(database)
+            if username in existing:
+                raise RuntimeError("This username is reserved. Choose another username.")
     registered = applications()
     selected = registered.get(app_id)
     if selected is None or not os.access(selected.launcher, os.X_OK) or not debian.installed(selected):
@@ -54,7 +70,7 @@ def main():
         disk = next((d for d in install_disks() if d["path"] == disk_path), None)
         if disk is None or fingerprint(disk) != expected_disk:
             raise RuntimeError("The selected drive changed or is in use. Choose a drive again.")
-        install(disk["path"], selected, registered)
+        install(disk["path"], selected, registered, username, password)
     progress("Installation complete.")
 
 

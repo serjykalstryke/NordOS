@@ -1,0 +1,14 @@
+#!/bin/sh
+case "${1:-}" in
+    poweroff)
+        exec busctl --system call \
+            org.freedesktop.login1 \
+            /org/freedesktop/login1 \
+            org.freedesktop.login1.Manager \
+            PowerOff b true
+        ;;
+    *)
+        echo "Usage: typewriter-power poweroff" >&2
+        exit 2
+        ;;
+esac

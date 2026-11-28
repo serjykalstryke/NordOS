@@ -1,6 +1,10 @@
-/inputs/
 /rootfs/
 /iso/
-/efi.img
-/Typewriter-*.iso
-/power-dependencies.log
+/inputs/
+/diagnostic/
+/build/
+*.iso
+*.img
+*.deb
+*.log
+__pycache__/

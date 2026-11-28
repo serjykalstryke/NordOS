@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#2e3440">
+  <title>Nord Write</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#document-body">Skip to writing</a>
+  <aside class="sidebar" id="sidebar" aria-label="Your documents">
+    <a href="/" class="brand" aria-label="Nord Write home"><img src="/icon.svg" alt="" width="39" height="39"><span>Nord <strong>Write</strong><small>A little room for your words.</small></span></a>
+    <button class="new-button" id="new-document"><span aria-hidden="true">＋</span> New document <kbd>⌘ N</kbd></button>
+    <div class="scope-switch" role="group" aria-label="Document location">
+      <button id="local-scope" class="selected" aria-pressed="true">On this device</button>
+      <button id="cloud-scope" aria-pressed="false">Nord Cloud</button>
+    </div>
+    <label class="search"><span class="sr-only">Find a document</span><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Find a document" autocomplete="off"></label>
+    <div class="list-label"><span id="list-heading">DEVICE DOCUMENTS</span><span id="document-count">0</span></div>
+    <nav id="document-list" class="document-list" aria-label="Document list"></nav>
+    <div class="sidebar-note" id="sidebar-note">Your drafts stay in this browser.<br>Export a copy whenever you like.</div>
+    <button class="account-button" id="account-button"><span class="account-avatar" id="account-avatar" aria-hidden="true">N</span><span><strong id="account-name">Make room for more</strong><small id="account-detail">Sign in to sync your writing</small></span><span aria-hidden="true">↗</span></button>
+  </aside>
+
+  <main id="main">
+    <header class="topbar">
+      <button class="icon-button" id="toggle-sidebar" aria-label="Hide document list" title="Show or hide documents (Control/Command Shift F)">☷</button>
+      <div class="breadcrumb"><span id="location-label">On this device</span><span aria-hidden="true">/</span><strong id="breadcrumb-title">Your writing</strong></div>
+      <span class="save-status" id="save-status" role="status" aria-live="polite"><span class="status-dot"></span><span id="status-text">Ready when you are</span></span>
+      <button class="quiet-button" id="cloud-copy" hidden>Save to cloud</button>
+      <button class="quiet-button" id="export-document" disabled>Export <span aria-hidden="true">↓</span></button>
+      <button class="icon-button delete-button" id="delete-document" aria-label="Delete document" title="Delete document" disabled>⌫</button>
+    </header>
+    <div class="notice" id="storage-error" role="alert" hidden>Device storage is unavailable. Export your writing before closing this page.</div>
+    <div class="conflict-banner" id="conflict-banner" hidden><span><strong>There are two versions.</strong> Your draft is safe on this device.</span><button id="review-conflict">Review versions</button></div>
+    <section class="empty-state" id="empty-state" aria-label="Start writing">
+      <div class="empty-mark"><img src="/icon.svg" alt="" width="76" height="76"></div>
+      <p class="eyebrow">A QUIETER KIND OF WORKSPACE</p>
+      <h1>A place for<br>your next thought.</h1>
+      <p>A blank page. A little focus.<br>Everything you need to begin.</p>
+      <button class="primary-button" id="start-writing">Start writing <span aria-hidden="true">→</span></button>
+      <small>Write freely. An account is optional.</small>
+    </section>
+    <section class="editor" id="editor" hidden aria-label="Document editor">
+      <div class="page-meta"><span id="document-location">DEVICE DRAFT</span><span id="document-date"></span></div>
+      <label class="sr-only" for="document-title">Document title</label>
+      <input class="document-title" id="document-title" type="text" placeholder="Untitled" maxlength="200" autocomplete="off" spellcheck="true">
+      <label class="sr-only" for="document-body">Document contents</label>
+      <textarea id="document-body" placeholder="Begin with a thought…" spellcheck="true"></textarea>
+    </section>
+    <footer class="editor-footer"><span id="word-count">A clear page, a fresh start.</span><span id="footer-mode">Plain text · Markdown welcome</span><button id="shortcuts-button" title="Keyboard shortcuts">Keyboard shortcuts <kbd>?</kbd></button></footer>
+  </main>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <dialog id="account-dialog" aria-labelledby="account-title">
+    <button class="dialog-close icon-button" data-close-dialog="account-dialog" aria-label="Close account settings">×</button>
+    <img class="dialog-logo" src="/icon.svg" alt="" width="45" height="45">
+    <p class="eyebrow">NORD ACCOUNT</p>
+    <h2 id="account-title">Your words, anywhere.</h2>
+    <p class="dialog-intro" id="account-intro">Sign in to keep selected documents in Nord Cloud. Your device drafts stay yours.</p>
+    <div class="auth-tabs" role="group" aria-label="Account action"><button id="sign-in-tab" class="selected" aria-pressed="true">Sign in</button><button id="create-account-tab" aria-pressed="false">Create account</button></div>
+    <form id="account-form">
+      <label id="display-name-label" hidden>Your name<input id="display-name" autocomplete="name" maxlength="80"></label>
+      <label>Email address<input id="email" type="email" autocomplete="username" required maxlength="254"></label>
+      <label>Password<input id="password" type="password" autocomplete="current-password" required maxlength="128"></label>
+      <small id="password-hint" hidden>Use at least 12 characters.</small>
+      <p class="form-error" id="auth-error" role="alert" hidden></p>
+      <button class="primary-button" id="submit-account" type="submit">Sign in</button>
+    </form>
+    <div id="signed-in-account" hidden><p id="signed-in-detail"></p><p class="account-explainer">Choose <strong>Save to cloud</strong> on a device draft to make a cloud copy. New documents in Nord Cloud sync automatically.</p><button class="quiet-button" id="sign-out">Sign out</button></div>
+    <button class="quiet-button" id="lock-account" hidden>Sign out on this device</button>
+    <p class="dialog-footnote">This preview keeps accounts and cloud documents on this computer. Use a test account. Account recovery is coming later.</p>
+  </dialog>
+
+  <dialog id="conflict-dialog" class="wide-dialog" aria-labelledby="conflict-title">
+    <button class="dialog-close icon-button" data-close-dialog="conflict-dialog" aria-label="Close version review">×</button>
+    <p class="eyebrow">YOUR WORK IS PRESERVED</p><h2 id="conflict-title">Choose what happens next.</h2>
+    <p class="dialog-intro">Another session changed this document. We paused syncing so you can keep both versions.</p>
+    <div class="version-columns"><label>Your draft<textarea id="local-version" readonly></textarea></label><label>Cloud version<textarea id="cloud-version" readonly></textarea></label></div>
+    <p class="form-error" id="conflict-error" role="alert" hidden></p>
+    <div class="conflict-actions"><button id="keep-copy" class="primary-button">Keep my draft as a new cloud document</button><button id="use-cloud" class="quiet-button">Use cloud version · keep my draft on this device</button><button id="download-conflict" class="quiet-button">Export my draft</button></div>
+  </dialog>
+  <dialog id="delete-dialog" aria-labelledby="delete-title"><button class="dialog-close icon-button" data-close-dialog="delete-dialog" aria-label="Cancel deletion">×</button><p class="eyebrow">DOCUMENT</p><h2 id="delete-title">Delete this document?</h2><p id="delete-description"></p><p class="form-error" id="delete-error" role="alert" hidden></p><div class="dialog-actions"><button class="quiet-button" data-close-dialog="delete-dialog">Keep writing</button><button class="danger-button" id="confirm-delete">Delete document</button></div></dialog>
+  <dialog id="shortcuts-dialog" aria-labelledby="shortcuts-title"><button class="dialog-close icon-button" data-close-dialog="shortcuts-dialog" aria-label="Close keyboard shortcuts">×</button><p class="eyebrow">A LITTLE LESS FRICTION</p><h2 id="shortcuts-title">Stay with your words.</h2><dl class="shortcut-list"><div><dt>New document</dt><dd>Control / Command + N</dd></div><div><dt>Save now</dt><dd>Control / Command + S</dd></div><div><dt>Show or hide documents</dt><dd>Control / Command + Shift + F</dd></div><div><dt>Export document</dt><dd>Control / Command + Shift + E</dd></div></dl><p class="dialog-footnote">Your edits save on this device as you write. Cloud documents sync whenever a connection is available.</p></dialog>
+</body>
+</html>

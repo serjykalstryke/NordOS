@@ -5,7 +5,7 @@ polkit.addRule(function(action, subject) {
         "org.freedesktop.NetworkManager.enable-disable-wifi",
         "org.freedesktop.NetworkManager.settings.modify.own"
     ];
-    if (subject.user === "writer" && subject.local && subject.active &&
+    if (subject.isInGroup("typewriter-network") && subject.local && subject.active &&
         allowed.indexOf(action.id) >= 0) {
         return polkit.Result.YES;
     }

@@ -1,0 +1,90 @@
+#!/usr/bin/python3
+"""Build independent native desktop and Nord Cloud Debian packages."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+base = Path(__file__).resolve().parents[1]
+version = (base / "distribution/version").read_text().strip()
+staging = base / "package-staging"
+if staging.exists():
+    shutil.rmtree(staging)
+staging.mkdir()
+
+
+def copied(source, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, target)
+
+
+def copy_tree(source, destination):
+    shutil.copytree(source, destination, dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+
+
+def package(name, depends, description):
+    root = staging / name
+    control = root / "DEBIAN"
+    control.mkdir(parents=True)
+    (control / "control").write_text(
+        f"Package: {name}\nVersion: {version}\nArchitecture: amd64\n"
+        f"Maintainer: NordOS Project\nDepends: {depends}\n"
+        f"Description: {description}\n"
+    )
+    copied(base / "LICENSE", root / "usr/share/doc" / name / "copyright")
+    return root
+
+
+runtime = base / "inputs/runtime"
+if not (runtime / "flask").is_dir() or not (runtime / "argon2").is_dir():
+    raise SystemExit("Stage the pinned Python runtime in inputs/runtime before building.")
+
+service = package("nordos-cloud", "python3 (>= 3.13), python3 (<< 3.14), libc6 (>= 2.26), libffi8",
+                  "Nord Cloud account and document service with web writing companion")
+copied(base / "distribution/nord-cloud", service / "usr/bin/nord-cloud")
+payload = service / "opt/nordos-cloud"
+copy_tree(runtime, payload / "runtime")
+copy_tree(base / "cloud/nordos_cloud", payload / "cloud/nordos_cloud")
+for filename in ("serve.py", "requirements.lock", "wsgi.py", "README.md"):
+    copied(base / "cloud" / filename, payload / "cloud" / filename)
+app_relative = Path("applications/Nord Write.app/Contents")
+copy_tree(base / app_relative / "Resources", payload / app_relative / "Resources")
+copied(base / "system/platform/linux/nord-write-host.py", payload / "legacy-host.py")
+copied(base / "system/platform/linux/nord-write-legacy", service / "usr/bin/nord-write-legacy")
+
+sdk_package = base / "inputs/Cutefish-Toolkit-amd64.deb"
+sdk = staging / "toolkit"
+subprocess.run(["dpkg-deb", "-x", sdk_package, sdk], check=True)
+libraries = sdk / "usr/lib/x86_64-linux-gnu"
+sdk_depends = subprocess.check_output(["dpkg-deb", "-f", sdk_package, "Depends"], text=True).strip()
+app = package("nord-write", f"python3, ca-certificates, libsqlite3-0, fonts-liberation, fonts-dejavu-core, xdg-desktop-portal, "
+              f"xdg-desktop-portal-gtk | xdg-desktop-portal-backend, {sdk_depends}",
+              "Nord Write native offline writing application for Wayland")
+build = staging / "native-build"
+subprocess.run(["cmake", "-S", base / "native", "-B", build,
+                "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_INSTALL_PREFIX=/usr",
+                f"-DCutefishToolkit_DIR={libraries}/cmake/CutefishToolkit",
+                "-DCMAKE_INSTALL_RPATH=$ORIGIN/toolkit",
+                "-DCMAKE_EXE_LINKER_FLAGS=-Wl,--allow-shlib-undefined"], check=True)
+subprocess.run(["cmake", "--build", build, "--parallel", "3"], check=True)
+subprocess.run(["cmake", "--install", build, "--strip"],
+               env={**os.environ, "DESTDIR": str(app)}, check=True)
+private = app / "usr/lib/nord-write/toolkit"
+private.mkdir(parents=True)
+for library in ("libcutefish-toolkit.so.1", "libcutefish-toolkit-base.so.1"):
+    copied(libraries / library, private / library)
+copied(sdk / "usr/share/doc/cutefish-toolkit/copyright",
+       app / "usr/share/doc/nord-write/copyright-cutefish-toolkit")
+copied(base / "docs/SOFTGLASS.md", app / "usr/share/doc/nord-write/softglass.md")
+bundle = app / "Applications/Nord Write.app/Contents"
+for relative in ("Info.plist", "MacOS/launch", "Resources/icon.svg"):
+    copied(base / app_relative / relative, bundle / relative)
+(app / "usr/bin").mkdir(parents=True, exist_ok=True)
+(app / "usr/bin/nord-write").symlink_to("/Applications/Nord Write.app/Contents/MacOS/launch")
+copied(base / "distribution/nord-write.desktop", app / "usr/share/applications/org.nordos.write.desktop")
+copied(base / app_relative / "Resources/icon.svg", app / "usr/share/icons/hicolor/scalable/apps/org.nordos.write.svg")
+
+for name in ("nordos-cloud", "nord-write"):
+    target = base / "inputs" / f"{name}_{version}_amd64.deb"
+    subprocess.run(["dpkg-deb", "--root-owner-group", "--build", str(staging / name), str(target)], check=True)

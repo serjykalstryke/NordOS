@@ -14,14 +14,16 @@ def drive_label(disk):
     return description(disk)
 
 
-def install(disk, app, update):
+def install(disk, app, username, password, update):
     lines = deque(maxlen=12)
     code = 1
     try:
         with subprocess.Popen(
-            ["sudo", "-n", INSTALLER, disk["path"], fingerprint(disk), app.id, "ERASE"],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+            ["sudo", "-n", INSTALLER, disk["path"], fingerprint(disk), app.id, username, "ERASE"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
         ) as process:
+            process.stdin.write(password + "\n")
+            process.stdin.close()
             for line in process.stdout:
                 line = line.strip()
                 if not line:

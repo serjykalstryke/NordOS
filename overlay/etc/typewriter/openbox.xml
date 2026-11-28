@@ -6,6 +6,9 @@
   </focus>
   <desktops><number>1</number></desktops>
   <keyboard>
+    <keybind key="F1">
+      <action name="ShowMenu"><menu>typewriter-system</menu></action>
+    </keybind>
     <keybind key="A-Tab">
       <action name="NextWindow"><dialog>no</dialog></action>
     </keybind>
@@ -17,6 +20,7 @@
     </keybind>
   </keyboard>
   <mouse/>
+  <menu><file>/etc/typewriter/menu.xml</file></menu>
   <applications>
     <application type="normal" class="*">
       <decor>no</decor>

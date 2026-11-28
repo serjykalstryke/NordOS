@@ -1,0 +1,16 @@
+#!/bin/sh
+# Start only when explicitly requested by the service operator.
+set -eu
+export PYTHONPATH=/opt/nordos-cloud/runtime
+if [ "${1:-}" = "--shared" ]; then
+    shift
+    : "${NORD_CLOUD_ORIGIN:?Set the HTTPS origin of your private reverse proxy}"
+    : "${NORD_CLOUD_DATA_DIR:?Set the path to a persistent service data directory}"
+    if [ ! -x /usr/bin/gunicorn ]; then
+        echo "Install the gunicorn Debian package to run a shared Nord Cloud instance." >&2
+        exit 1
+    fi
+    exec /usr/bin/gunicorn --chdir /opt/nordos-cloud/cloud --bind 127.0.0.1:8787 \
+        --workers 1 --threads 4 'wsgi:application()' "$@"
+fi
+exec /usr/bin/python3 /opt/nordos-cloud/cloud/serve.py "$@"

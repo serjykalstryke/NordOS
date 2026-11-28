@@ -11,6 +11,7 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 
 sys.path.insert(0, "/usr/local/lib/typewriter")
 from library import install_client, session
+from library.account import valid_password, valid_username
 from library.applications import DEFAULT_APP, applications
 
 LOGO = "/usr/share/plymouth/themes/typewriter/logo.png"
@@ -29,7 +30,7 @@ def label(text, style=None, centered=False):
 
 class Installer(Gtk.Window):
     def __init__(self):
-        super().__init__(title="Install Typewriter")
+        super().__init__(title="Install TypewriterOS")
         self.set_default_size(760, 640)
         self.connect("delete-event", lambda *_: True)
         self.drives = {}
@@ -51,8 +52,8 @@ class Installer(Gtk.Window):
         mark = Gtk.Image.new_from_file(LOGO)
         mark.set_from_pixbuf(mark.get_pixbuf().scale_simple(60, 60, GdkPixbuf.InterpType.BILINEAR))
         body.pack_start(mark, False, False, 0)
-        body.pack_start(label("Install Typewriter", "heading", centered=True), False, False, 0)
-        self.message = label("Choose a writing app and where to install Typewriter.", "muted", centered=True)
+        body.pack_start(label("Install TypewriterOS", "heading", centered=True), False, False, 0)
+        self.message = label("Choose where to install TypewriterOS. Nord Write opens automatically and saves your writing on this device.", "muted", centered=True)
         self.message.set_max_width_chars(56)
         body.pack_start(self.message, False, False, 0)
 
@@ -61,7 +62,7 @@ class Installer(Gtk.Window):
         apps = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.form.pack_start(apps, False, False, 0)
         apps.pack_start(label("Writing app", "section"), False, False, 0)
-        apps.pack_start(label("Typewriter opens this app at startup.", "muted"), False, False, 0)
+        apps.pack_start(label("Nord Write opens automatically at startup.", "muted"), False, False, 0)
         previous = None
         for app in applications().values():
             option = Gtk.RadioButton.new_with_label_from_widget(previous, app.name)
@@ -125,7 +126,7 @@ class Installer(Gtk.Window):
             self.message.set_text("The installer could not identify its boot drive. Restart from the installation USB.")
         else:
             if self.drives:
-                self.message.set_text("Choose a writing app and where to install Typewriter.")
+                self.message.set_text("Choose where to install TypewriterOS. Nord Write opens automatically and saves your writing on this device.")
                 for path, drive in self.drives.items():
                     self.choices.append(path, install_client.drive_label(drive))
                 if not self.choices.set_active_id(previous or ""):
@@ -156,21 +157,35 @@ class Installer(Gtk.Window):
         panel.pack_start(label(install_client.drive_label(drive)), False, False, 0)
         panel.pack_start(label(f"Writing app · {app.name}"), False, False, 0)
         panel.pack_start(label("All data on this drive will be erased.", "warning"), False, False, 0)
+        username = Gtk.Entry(text="writer", max_length=31)
+        password = Gtk.Entry(visibility=False, max_length=128, input_purpose=Gtk.InputPurpose.PASSWORD)
+        repeat = Gtk.Entry(visibility=False, max_length=128, input_purpose=Gtk.InputPurpose.PASSWORD)
+        for field, name in ((username, "Username"), (password, "Password (at least 8 characters)"),
+                            (repeat, "Confirm password")):
+            panel.pack_start(label(name), False, False, 0)
+            field.get_accessible().set_name(name)
+            panel.pack_start(field, False, False, 0)
         panel.pack_start(label("Type ERASE to continue."), False, False, 0)
         entry = Gtk.Entry()
         entry.get_accessible().set_name("Type ERASE to continue")
         entry.set_activates_default(True)
-        entry.connect("changed", lambda widget: erase.set_sensitive(widget.get_text() == "ERASE"))
+        def validate(*_):
+            ready = (valid_username(username.get_text()) and valid_password(password.get_text())
+                     and password.get_text() == repeat.get_text() and entry.get_text() == "ERASE")
+            erase.set_sensitive(ready)
+
+        for field in (username, password, repeat, entry):
+            field.connect("changed", validate)
         panel.pack_start(entry, False, False, 0)
         dialog.set_default_response(Gtk.ResponseType.OK)
         dialog.show_all()
-        entry.grab_focus()
-        confirmed = dialog.run() == Gtk.ResponseType.OK and entry.get_text() == "ERASE"
-        dialog.destroy()
+        username.grab_focus()
+        confirmed = dialog.run() == Gtk.ResponseType.OK and erase.get_sensitive()
         if confirmed:
-            self.start(drive, app)
+            self.start(drive, app, username.get_text(), password.get_text())
+        dialog.destroy()
 
-    def start(self, drive, app):
+    def start(self, drive, app, username, password):
         for widget in (self.shutdown, self.refresh_button, self.continue_button):
             widget.set_sensitive(False)
         self.form.hide()
@@ -178,18 +193,18 @@ class Installer(Gtk.Window):
         self.progress.show()
         self.busy = True
         GLib.timeout_add(90, self.pulse)
-        threading.Thread(target=self.run_install, args=(drive, app), daemon=True).start()
+        threading.Thread(target=self.run_install, args=(drive, app, username, password), daemon=True).start()
 
     def pulse(self):
         if self.busy:
             self.progress.pulse()
         return self.busy
 
-    def run_install(self, drive, app):
+    def run_install(self, drive, app, username, password):
         def update(message):
             GLib.idle_add(self.message.set_text, message)
 
-        code, details = install_client.install(drive, app, update)
+        code, details = install_client.install(drive, app, username, password, update)
         GLib.idle_add(self.finish, app, code, details)
 
     def finish(self, app, code, details):
@@ -207,7 +222,7 @@ class Installer(Gtk.Window):
             self.continue_button.hide()
             self.message.set_text(
                 f"{app.name} is ready. Shut down, remove the installation USB, then restart your system. "
-                "Press Ctrl+Alt+W after startup to connect to Wi-Fi."
+                "Nord Write opens automatically. Press F1 for network settings and system shortcuts."
             )
         return False
 
