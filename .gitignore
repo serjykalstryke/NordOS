@@ -53,3 +53,7 @@ compile_commands.json
 
 build/*
 .vscode/*
+
+__pycache__/
+
+*.py[cod]
