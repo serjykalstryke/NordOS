@@ -3,6 +3,7 @@ import json
 import sys
 
 from .api import API_VERSION, UserAPI
+from .native_authorizer import NativeAuthorizer
 
 
 def main():
@@ -46,7 +47,9 @@ def main():
                 request["document"] = args.document
                 request["appliance"] = args.appliance
 
-        result = UserAPI().request(request)
+        result = UserAPI(
+            authorizer=NativeAuthorizer()
+        ).request(request)
 
         print(json.dumps({
             "version": API_VERSION,

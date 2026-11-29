@@ -5,6 +5,8 @@ import plistlib
 from pathlib import Path
 
 from .backends import create_backends
+from .documents import Documents
+from .permissions import PermissionRequest, PermissionDenied, deny
 
 
 API_VERSION = 1
@@ -17,10 +19,13 @@ class APIError(Exception):
 class UserAPI:
 
     def __init__(self, home=None,
-                 application_space="/ApplicationSpace"):
+                 application_space="/ApplicationSpace",
+                 authorizer=None):
 
         self.home = Path(home) if home else Path.home()
         self.backends = create_backends(application_space)
+        self.documents = Documents(self.home)
+        self.authorizer = authorizer if authorizer is not None else deny
 
     def applications(self):
         registered = {}
@@ -110,6 +115,28 @@ class UserAPI:
             raise APIError("Unsupported User API version.")
 
         operation = request.get("operation")
+
+        if operation in (
+            "documents.folders",
+            "documents.export_text"
+        ):
+            permission = PermissionRequest.from_request(request)
+
+            if self.authorizer(permission) is not True:
+                raise PermissionDenied(
+                    "User Space access was not authorized."
+                )
+
+            if operation == "documents.folders":
+                return self.documents.folders(
+                    permission.folder
+                )
+
+            return self.documents.export_text(
+                permission.folder,
+                permission.filename,
+                request["text"]
+            )
 
         if operation == "applications.list":
             return list(self.applications().values())
