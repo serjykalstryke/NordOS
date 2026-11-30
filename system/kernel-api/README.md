@@ -221,6 +221,29 @@ Run the integration suite with:
 
 The probe uses temporary application payloads and documents.
 
+## Graphical session capability
+
+Trusted runtime components can request graphical access
+through the Kernel API.
+
+The Linux adapter validates the session directory and
+Wayland socket, then exposes only that socket inside the
+confined runtime.
+
+The application receives a private XDG runtime directory
+and a Wayland display name.
+
+The host session directory, session D-Bus, GPU devices
+and host network remain unexposed by this capability.
+
+The socket connection is not itself a Wayland protocol
+permission filter. Compositor-side restrictions require
+separate validation before enabling graphical access for
+untrusted production applications.
+
+This capability is not yet enabled in registered
+application execution profiles.
+
 ## Trusted application registration
 
 Native application references in User Space must match the

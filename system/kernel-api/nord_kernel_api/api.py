@@ -188,7 +188,8 @@ class KernelAPI:
         data_root,
         arguments=(),
         *,
-        request_channel=None
+        request_channel=None,
+        graphical=False
     ):
         """Execute an application in an isolated runtime.
 
@@ -232,18 +233,23 @@ class KernelAPI:
                 "Process arguments must be strings."
             )
 
-        if request_channel is not None:
-            return self._adapter.execute_confined(
-                application_root,
-                executable,
-                data_root,
-                arguments,
-                request_channel=request_channel
+        if not isinstance(graphical, bool):
+            raise KernelAPIError(
+                "Graphical access must be a boolean."
             )
+
+        options = {}
+
+        if request_channel is not None:
+            options["request_channel"] = request_channel
+
+        if graphical:
+            options["graphical"] = True
 
         return self._adapter.execute_confined(
             application_root,
             executable,
             data_root,
-            arguments
+            arguments,
+            **options
         )

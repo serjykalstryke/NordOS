@@ -226,7 +226,8 @@ class LinuxKernelAdapter:
         data_root,
         arguments,
         *,
-        request_channel=None
+        request_channel=None,
+        graphical=False
     ):
         from .linux_confinement import execute_confined
 
@@ -235,5 +236,6 @@ class LinuxKernelAdapter:
             executable,
             data_root,
             arguments,
-            request_channel=request_channel
+            request_channel=request_channel,
+            graphical=graphical
         )

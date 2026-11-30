@@ -15,7 +15,8 @@ def execute_confined(
     data_root,
     arguments,
     *,
-    request_channel=None
+    request_channel=None,
+    graphical=False
 ):
     if os.geteuid() == 0:
         raise KernelAPIError(
@@ -106,6 +107,13 @@ def execute_confined(
         str(Path("/app") / relative_program),
         *arguments,
     ]
+
+    if graphical:
+        from .linux_graphics import graphical_arguments
+
+        position = command.index("--remount-ro", command.index("--bind"))
+
+        command[position:position] = graphical_arguments()
 
     if request_channel is not None:
         position = command.index("--clearenv") + 1

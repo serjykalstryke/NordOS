@@ -138,7 +138,7 @@ done
 kernel_api_source="$api_source/../../kernel-api/nord_kernel_api"
 kernel_api_target="$root/ApplicationSpace/NordOS/System/Libraries/kernel-api/nord_kernel_api"
 
-for module in __init__.py api.py adapters/__init__.py adapters/linux.py adapters/linux_network.py adapters/linux_confinement.py; do
+for module in __init__.py api.py adapters/__init__.py adapters/linux.py adapters/linux_network.py adapters/linux_confinement.py adapters/linux_graphics.py; do
     install -Dm644 "$kernel_api_source/$module" "$kernel_api_target/$module"
 done
 
