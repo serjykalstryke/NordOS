@@ -1,0 +1,183 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+if [[ "$EUID" -ne 0 || "$#" -ne 3 ]]; then
+    echo "Usage: sudo install-foundation ROOTFS SOURCE PERMISSION_STAGE"
+    exit 1
+fi
+
+ROOT="$(realpath -e "$1")"
+SOURCE="$(realpath -e "$2")"
+STAGE="$(realpath -e "$3")"
+
+if [[ "$ROOT" == "/" ]]; then
+    echo "Unsafe target filesystem."
+    exit 1
+fi
+
+test -d "$SOURCE/kernel-api/nord_kernel_api"
+test -d "$SOURCE/user-api/nord_user_api"
+
+PROMPT="/ApplicationSpace/NordOS/System/Libraries/user-api/bin/nord-user-permission"
+
+test -x "$STAGE$PROMPT"
+
+echo "=== Establish NordOS filesystem architecture ==="
+
+DIRECTORIES=(
+    UserSpace
+    UserSpace/Home
+    ApplicationSpace
+    ApplicationSpace/NordOS
+    ApplicationSpace/NordOS/Applications
+    ApplicationSpace/NordOS/System
+    ApplicationSpace/NordOS/System/Libraries
+    ApplicationSpace/NordOS/System/Frameworks
+    ApplicationSpace/NordOS/System/Services
+    ApplicationSpace/NordOS/System/Resources
+    ApplicationSpace/Linux
+    ApplicationSpace/Linux/Applications
+    ApplicationSpace/Linux/System
+    ApplicationSpace/Linux/System/Runtime
+    ApplicationSpace/Linux/System/Runtime/Arch
+    ApplicationSpace/Linux/System/Runtime/Debian
+)
+
+for directory in "${DIRECTORIES[@]}"; do
+    if [[ -L "$ROOT/$directory" ]]; then
+        echo "Unexpected symbolic link: $directory"
+        exit 1
+    fi
+
+    install -d -o root -g root -m755 "$ROOT/$directory"
+done
+
+test ! -L "$ROOT/KernelSpace"
+
+install -d -o root -g root -m700 \
+    "$ROOT/KernelSpace"
+
+echo "=== Configure home directory compatibility ==="
+
+if [[ -L "$ROOT/home" ]]; then
+    test "$(readlink "$ROOT/home")" = "/UserSpace/Home"
+else
+    if [[ -d "$ROOT/home" ]]; then
+        rmdir "$ROOT/home"
+    fi
+
+    ln -s /UserSpace/Home "$ROOT/home"
+fi
+
+echo "=== Configure personal directory templates ==="
+
+for directory in \
+    Applications Documents Downloads \
+    Pictures Music Videos Games
+do
+    install -d -m755 "$ROOT/etc/skel/$directory"
+done
+
+echo "=== Install Foundation APIs ==="
+
+LIBRARY="$ROOT/ApplicationSpace/NordOS/System/Libraries"
+
+for api in kernel user; do
+    install -d "$LIBRARY/$api-api/nord_${api}_api"
+
+    rsync -a \
+        --chown=root:root \
+        --chmod=D755,F644 \
+        --exclude=__pycache__ \
+        --exclude='*.pyc' \
+        "$SOURCE/$api-api/nord_${api}_api/" \
+        "$LIBRARY/$api-api/nord_${api}_api/"
+done
+
+echo "=== Install native permission provider ==="
+
+install -D -o root -g root -m755 \
+    "$STAGE$PROMPT" \
+    "$ROOT$PROMPT"
+
+echo "=== Install User API entry point ==="
+
+SERVICE="$ROOT/ApplicationSpace/NordOS/System/Services/nord-user-api"
+
+cat > "$SERVICE" <<'PYTHON'
+#!/usr/bin/python3
+import sys
+
+library = "/ApplicationSpace/NordOS/System/Libraries"
+
+sys.path.insert(0, library + "/kernel-api")
+sys.path.insert(0, library + "/user-api")
+
+from nord_user_api.cli import main
+
+sys.exit(main())
+PYTHON
+
+chown root:root "$SERVICE"
+chmod 755 "$SERVICE"
+
+install -d -m755 "$ROOT/usr/local/bin"
+
+ln -sfn \
+    /ApplicationSpace/NordOS/System/Services/nord-user-api \
+    "$ROOT/usr/local/bin/nord-user-api"
+
+echo "=== Validate API imports ==="
+
+chroot "$ROOT" env \
+    PYTHONPATH=/ApplicationSpace/NordOS/System/Libraries/kernel-api:/ApplicationSpace/NordOS/System/Libraries/user-api \
+    python3 -B - <<'PYTHON'
+
+from nord_kernel_api import KernelAPI
+from nord_user_api import api
+from nord_user_api import cli
+from nord_user_api.native_authorizer import NativeAuthorizer
+
+kernel = KernelAPI()
+
+assert kernel.architecture() == "amd64"
+assert callable(kernel.execute_linux_runtime)
+assert NativeAuthorizer().executable.is_file()
+
+print("Kernel API available.")
+print("User API available.")
+print("Linux execution capability available.")
+print("Native permission provider available.")
+
+PYTHON
+
+echo "=== Verify permission provider dependencies ==="
+
+DEPENDENCIES="$(chroot "$ROOT" ldd "$PROMPT")"
+
+printf '%s\n' "$DEPENDENCIES"
+
+if grep -q 'not found' <<< "$DEPENDENCIES"; then
+    exit 1
+fi
+
+echo "=== Validate filesystem boundaries ==="
+
+chroot "$ROOT" runuser -u nobody -- test ! -x /KernelSpace
+
+for directory in \
+    /ApplicationSpace \
+    /ApplicationSpace/NordOS \
+    /ApplicationSpace/Linux \
+    /ApplicationSpace/Linux/System/Runtime
+do
+    chroot "$ROOT" runuser -u nobody -- test ! -w "$directory"
+
+    echo "Protected: $directory"
+done
+
+echo "=== Verify User API executable ==="
+
+chroot "$ROOT" test -x /usr/local/bin/nord-user-api
+
+echo "NORDOS FOUNDATION PROVISIONING COMPLETE"
