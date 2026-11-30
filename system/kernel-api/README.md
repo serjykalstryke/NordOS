@@ -244,6 +244,28 @@ untrusted production applications.
 This capability is not yet enabled in registered
 application execution profiles.
 
+## Compositor protocol isolation
+
+Nord Compositor provides existing privileged-client
+tracking, executable authorization and Wayland global
+filtering.
+
+The live compositor security probe connects from within
+the confined runtime and enumerates its Wayland registry.
+
+Ordinary window creation, shared-memory rendering and
+seat protocols must remain available.
+
+Privileged shell, screen capture, global clipboard,
+virtual keyboard, computer control, foreign window
+enumeration and window placement protocols must not
+be advertised to the confined test application.
+
+This is a registry visibility regression test, not a
+complete compositor security audit. Request-level
+authorization, executable identity and additional public
+protocol behavior require separate consideration.
+
 ## Trusted application registration
 
 Native application references in User Space must match the

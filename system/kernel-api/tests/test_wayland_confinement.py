@@ -239,5 +239,56 @@ class WaylandConfinementTest(unittest.TestCase):
         self.assertEqual(result, 0)
 
 
+    @unittest.skipUnless(
+        os.environ.get("NORD_TEST_WAYLAND") == "1",
+        "Live compositor security validation not requested"
+    )
+    def test_live_compositor_protocol_isolation(self):
+        import shlex
+        import subprocess
+
+        source = Path(__file__).with_name(
+            "wayland_security_probe.c"
+        )
+
+        flags = shlex.split(
+            subprocess.check_output(
+                [
+                    "pkg-config",
+                    "--cflags",
+                    "--libs",
+                    "wayland-client"
+                ],
+                text=True
+            )
+        )
+
+        subprocess.run(
+            [
+                "cc",
+                "-std=c11",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                str(source),
+                "-o",
+                str(self.program),
+                *flags
+            ],
+            check=True
+        )
+
+        self.program.chmod(0o755)
+
+        result = KernelAPI().execute_confined(
+            self.app,
+            "launch",
+            self.data,
+            graphical=True
+        )
+
+        self.assertEqual(result, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
