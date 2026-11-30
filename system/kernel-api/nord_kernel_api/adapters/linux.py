@@ -34,3 +34,30 @@ class LinuxKernelAdapter:
         )
 
         return result.returncode
+
+    def request_power(self, action):
+        methods = {
+            "poweroff": "PowerOff",
+            "reboot": "Reboot",
+            "suspend": "Suspend",
+        }
+
+        method = methods[action]
+
+        result = subprocess.run(
+            [
+                "/usr/bin/busctl",
+                "--system",
+                "call",
+                "org.freedesktop.login1",
+                "/org/freedesktop/login1",
+                "org.freedesktop.login1.Manager",
+                method,
+                "b",
+                "true",
+            ],
+            shell=False,
+            check=False,
+        )
+
+        return result.returncode == 0

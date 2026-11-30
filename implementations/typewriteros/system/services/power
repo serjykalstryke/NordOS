@@ -1,14 +1,38 @@
-#!/bin/sh
-case "${1:-}" in
-    poweroff)
-        exec busctl --system call \
-            org.freedesktop.login1 \
-            /org/freedesktop/login1 \
-            org.freedesktop.login1.Manager \
-            PowerOff b true
-        ;;
-    *)
-        echo "Usage: typewriter-power poweroff" >&2
-        exit 2
-        ;;
-esac
+#!/usr/bin/python3 -I
+
+import sys
+
+sys.path.insert(
+    0,
+    "/ApplicationSpace/NordOS/System/Libraries/kernel-api"
+)
+
+from nord_kernel_api import KernelAPI, KernelAPIError
+
+
+def main():
+    if sys.argv[1:] != ["poweroff"]:
+        print(
+            "Usage: typewriter-power poweroff",
+            file=sys.stderr
+        )
+        return 2
+
+    try:
+        accepted = KernelAPI().request_power("poweroff")
+    except (KernelAPIError, OSError) as error:
+        print(str(error), file=sys.stderr)
+        return 1
+
+    if not accepted:
+        print(
+            "The system declined the shutdown request.",
+            file=sys.stderr
+        )
+        return 1
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -64,3 +64,21 @@ class KernelAPI:
         return self._adapter.execute(
             executable, arguments
         )
+
+    def request_power(self, action):
+        """Request a system power operation.
+
+        True means the backend accepted the request.
+        It does not imply the operation has completed.
+
+        Authorization remains the platform's responsibility.
+        """
+
+        if not isinstance(action, str) or action not in (
+            "poweroff", "reboot", "suspend"
+        ):
+            raise KernelAPIError(
+                "Unsupported power operation."
+            )
+
+        return self._adapter.request_power(action)
