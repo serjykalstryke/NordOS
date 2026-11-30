@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 022
+
+if [[ "$EUID" -ne 0 || "$#" -ne 1 ]]; then
+    echo "Usage: sudo configure-desktop ROOTFS"
+    exit 1
+fi
+
+ROOT="$(realpath -e "$1")"
+
+if [[ "$ROOT" == "/" ]]; then
+    echo "Unsafe target filesystem."
+    exit 1
+fi
+
+echo "=== Validate desktop prerequisites ==="
+
+for executable in \
+    /usr/bin/cutefish-compositor \
+    /usr/bin/cutefish-wayland-session \
+    /usr/bin/cutefish-settings \
+    /usr/local/bin/nord-user-api
+do
+    chroot "$ROOT" test -x "$executable"
+done
+
+test -d "$ROOT/UserSpace/Home"
+test -d "$ROOT/ApplicationSpace/NordOS"
+test -d "$ROOT/ApplicationSpace/Linux"
+test -d "$ROOT/KernelSpace"
+
+echo "=== Configure NordOS system identity ==="
+
+printf 'nordos\n' > "$ROOT/etc/hostname"
+
+cat > "$ROOT/etc/hosts" <<'HOSTS'
+127.0.0.1 localhost
+127.0.1.1 nordos
+::1 localhost ip6-localhost
+HOSTS
+
+rm -f "$ROOT/etc/os-release"
+
+cat > "$ROOT/etc/os-release" <<'RELEASE'
+NAME="NordOS"
+PRETTY_NAME="NordOS 0.1.0 Developer Preview"
+ID=nordos
+ID_LIKE=debian
+VERSION_ID="0.1.0"
+VERSION="0.1.0 Developer Preview"
+VERSION_CODENAME=preview
+RELEASE
+
+printf 'NordOS 0.1.0 Developer Preview\n' \
+    > "$ROOT/etc/issue"
+
+printf 'LANG=C.UTF-8\n' \
+    > "$ROOT/etc/default/locale"
+
+echo "=== Configure native appearance scheduler ==="
+
+SCHEDULER="/ApplicationSpace/NordOS/System/Services/nord-appearance-scheduler"
+
+chroot "$ROOT" test -x "$SCHEDULER"
+
+install -d -m755 "$ROOT/etc/xdg/autostart"
+
+cat > "$ROOT/etc/xdg/autostart/nord-appearance.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Nord Appearance Scheduler
+Exec=$SCHEDULER
+Terminal=false
+NoDisplay=true
+EOF
+
+echo "=== Create development account ==="
+
+if ! chroot "$ROOT" id developer >/dev/null 2>&1; then
+    chroot "$ROOT" useradd \
+        -m -U \
+        -d /UserSpace/Home/developer \
+        -s /bin/bash \
+        developer
+fi
+
+for group in sudo audio video render; do
+    if chroot "$ROOT" getent group "$group" >/dev/null; then
+        chroot "$ROOT" usermod -aG "$group" developer
+    fi
+done
+
+chroot "$ROOT" chmod 700 /UserSpace/Home/developer
+
+echo "=== Configure desktop services ==="
+
+systemctl --root="$ROOT" enable \
+    cutefish-dm.service \
+    NetworkManager.service
+
+systemctl --root="$ROOT" set-default graphical.target
+
+echo "=== Generate live-system initramfs ==="
+
+unshare \
+    --mount \
+    --pid \
+    --fork \
+    --kill-child \
+    --propagation private \
+    bash -s -- "$ROOT" <<'INITRAMFS'
+
+set -Eeuo pipefail
+
+ROOT="$1"
+
+mount --rbind /dev "$ROOT/dev"
+mount --make-rslave "$ROOT/dev"
+mount -t proc proc "$ROOT/proc"
+mount -t sysfs sysfs "$ROOT/sys"
+
+chroot "$ROOT" update-initramfs -u -k all
+
+INITRAMFS
+
+echo "=== Remove build-only state ==="
+
+chroot "$ROOT" apt-get clean
+
+rm -f "$ROOT/usr/sbin/policy-rc.d"
+rm -f "$ROOT/tmp/nord-packages/"*.deb
+
+rm -f "$ROOT/etc/machine-id"
+install -m444 /dev/null "$ROOT/etc/machine-id"
+
+ln -sfn /etc/machine-id \
+    "$ROOT/var/lib/dbus/machine-id"
+
+rm -f "$ROOT/etc/resolv.conf"
+
+printf '# Managed by NetworkManager\n' \
+    > "$ROOT/etc/resolv.conf"
+
+echo "=== Validate desktop configuration ==="
+
+test "$(systemctl --root="$ROOT" get-default)" \
+    = "graphical.target"
+
+systemctl --root="$ROOT" is-enabled cutefish-dm.service
+systemctl --root="$ROOT" is-enabled NetworkManager.service
+
+chroot "$ROOT" id developer
+
+chroot "$ROOT" runuser -u developer -- test ! -x /KernelSpace
+
+chroot "$ROOT" runuser -u developer -- test ! -w /ApplicationSpace
+
+chroot "$ROOT" runuser -u developer -- test -w /UserSpace/Home/developer
+
+echo "=== Verify kernel and initramfs ==="
+
+KERNEL="$(
+    find "$ROOT/boot" \
+        -maxdepth 1 \
+        -type f \
+        -name 'vmlinuz-*' \
+        -printf '%f\n' |
+        sort -V | tail -1
+)"
+
+test -n "$KERNEL"
+test -s "$ROOT/boot/initrd.img-${KERNEL#vmlinuz-}"
+
+echo "Kernel: $KERNEL"
+
+echo "NORDOS DESKTOP CONFIGURATION COMPLETE"
