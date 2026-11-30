@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+if [[ "$EUID" -ne 0 || "$#" -ne 1 ]]; then
+    echo "Usage: sudo bootstrap ROOTFS"
+    exit 1
+fi
+
+ROOT="$(realpath -m "$1")"
+
+if [[ "$ROOT" == "/" || -e "$ROOT" ]]; then
+    echo "Target must be a new filesystem directory."
+    exit 1
+fi
+
+mkdir -p "$(dirname "$ROOT")"
+
+echo "=== Bootstrap stable NordOS foundation ==="
+
+debootstrap \
+    --variant=minbase \
+    --arch=amd64 \
+    trixie \
+    "$ROOT" \
+    https://deb.debian.org/debian
+
+echo "=== Configure native repositories ==="
+
+cat > "$ROOT/etc/apt/sources.list" <<'SOURCES'
+deb https://deb.debian.org/debian trixie main non-free-firmware
+deb https://deb.debian.org/debian trixie-updates main non-free-firmware
+deb https://deb.debian.org/debian-security trixie-security main non-free-firmware
+SOURCES
+
+echo "=== Prevent services starting during construction ==="
+
+cat > "$ROOT/usr/sbin/policy-rc.d" <<'POLICY'
+#!/bin/sh
+exit 101
+POLICY
+
+chmod 755 "$ROOT/usr/sbin/policy-rc.d"
+
+test -x "$ROOT/bin/bash"
+
+echo "NORDOS NATIVE BOOTSTRAP COMPLETE"
