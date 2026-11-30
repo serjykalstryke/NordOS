@@ -190,7 +190,8 @@ class KernelAPI:
         *,
         request_channel=None,
         graphical=False,
-        gpu=False
+        gpu=False,
+        services=()
     ):
         """Execute an application in an isolated runtime.
 
@@ -244,7 +245,23 @@ class KernelAPI:
                 "GPU access must be a boolean."
             )
 
+        if (
+            not isinstance(services, (tuple, list))
+            or not all(
+                isinstance(service, str)
+                and service == "nordcloud"
+                for service in services
+            )
+            or len(set(services)) != len(services)
+        ):
+            raise KernelAPIError(
+                "Unsupported runtime service capability."
+            )
+
         options = {}
+
+        if services:
+            options["services"] = tuple(services)
 
         if request_channel is not None:
             options["request_channel"] = request_channel

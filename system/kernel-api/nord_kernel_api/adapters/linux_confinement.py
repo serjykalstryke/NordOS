@@ -5,6 +5,7 @@ import stat
 import subprocess
 import sys
 
+from contextlib import nullcontext
 from pathlib import Path
 from ..api import KernelAPIError
 
@@ -17,7 +18,8 @@ def execute_confined(
     *,
     request_channel=None,
     graphical=False,
-    gpu=False
+    gpu=False,
+    services=()
 ):
     if os.geteuid() == 0:
         raise KernelAPIError(
@@ -141,22 +143,43 @@ def execute_confined(
         ]
 
     try:
-        result = subprocess.run(
-            command,
-            stdin=(
-                request_channel
-                if request_channel is not None
-                else subprocess.DEVNULL
-            ),
-            stdout=sys.stderr,
-            close_fds=True,
-            env={
-                "PATH": "/usr/bin:/bin",
-                "LC_ALL": "C",
-            },
-            check=False,
-            shell=False,
-        )
+        if services:
+            from .linux_services import (
+                service_arguments,
+                service_sockets,
+            )
+
+            scope = service_sockets(services)
+        else:
+            scope = nullcontext({})
+
+        with scope as endpoints:
+            if endpoints:
+                position = command.index(
+                    "--remount-ro",
+                    command.index("--bind")
+                )
+
+                command[position:position] = (
+                    service_arguments(endpoints)
+                )
+
+            result = subprocess.run(
+                command,
+                stdin=(
+                    request_channel
+                    if request_channel is not None
+                    else subprocess.DEVNULL
+                ),
+                stdout=sys.stderr,
+                close_fds=True,
+                env={
+                    "PATH": "/usr/bin:/bin",
+                    "LC_ALL": "C",
+                },
+                check=False,
+                shell=False,
+            )
 
     except OSError as error:
         raise KernelAPIError(

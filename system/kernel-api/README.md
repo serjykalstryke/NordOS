@@ -398,6 +398,29 @@ falling back to unrestricted CLI execution.
 
 The production permission dialog is validated separately.
 
+## Scoped runtime service connectivity
+
+Confined applications retain isolated network namespaces.
+
+Trusted launchers may grant a named service capability
+through the Kernel API. The Linux adapter creates a private
+Unix socket and relays traffic to a fixed service endpoint.
+
+The initial service is nordcloud, mapped to host loopback
+at TCP port 8787. Applications cannot supply destination
+addresses or ports.
+
+The socket is exposed only to the granted runtime and is
+removed when execution ends. Connections and relay buffers
+are bounded.
+
+This capability grants service connectivity, not network
+configuration, host network namespace access or general
+Internet access. It does not replace service authentication.
+
+Application-level authorization, NordCloud client integration
+and distribution packaging are separate integration steps.
+
 ## Trusted application registration
 
 Native application references in User Space must match the
