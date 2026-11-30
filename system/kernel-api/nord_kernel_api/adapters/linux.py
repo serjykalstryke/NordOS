@@ -1,6 +1,9 @@
 """Linux implementation of NordOS kernel capabilities."""
 
+import json
 import os
+import re
+from pathlib import Path
 import subprocess
 import sys
 
@@ -61,3 +64,71 @@ class LinuxKernelAdapter:
         )
 
         return result.returncode == 0
+
+    @staticmethod
+    def _storage_device(node):
+        mountpoints = node["mountpoints"]
+
+        if mountpoints is None:
+            mountpoints = []
+
+        if not isinstance(mountpoints, list):
+            raise RuntimeError(
+                "Invalid storage mountpoint information."
+            )
+
+        return {
+            "id": node["maj:min"],
+            "path": node["path"],
+            "kind": node["type"],
+            "size_bytes": node["size"],
+            "model": node["model"],
+            "serial": node["serial"],
+            "read_only": bool(node["ro"]),
+            "mount_points": mountpoints,
+            "children": [
+                LinuxKernelAdapter._storage_device(child)
+                for child in node.get("children", [])
+            ],
+        }
+
+    def storage_devices(self):
+        result = subprocess.check_output(
+            [
+                "/usr/bin/lsblk",
+                "--json",
+                "--bytes",
+                "--output",
+                "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,RO,MAJ:MIN,MOUNTPOINTS",
+            ],
+            text=True,
+        )
+
+        return [
+            self._storage_device(device)
+            for device in json.loads(result)["blockdevices"]
+        ]
+
+    def mounted_device_id(self, mountpoint):
+        identifier = subprocess.check_output(
+            [
+                "/usr/bin/findmnt",
+                "-nro",
+                "MAJ:MIN",
+                "--mountpoint",
+                str(mountpoint),
+            ],
+            text=True,
+        ).strip()
+
+        if (
+            not re.fullmatch(r"[0-9]+:[0-9]+", identifier)
+            or not Path(
+                "/sys/dev/block", identifier
+            ).exists()
+        ):
+            raise RuntimeError(
+                "Could not identify the mounted storage device."
+            )
+
+        return identifier

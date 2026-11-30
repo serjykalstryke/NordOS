@@ -1,5 +1,4 @@
 from contextlib import contextmanager
-import json
 import os
 from pathlib import Path
 import shlex
@@ -8,6 +7,12 @@ import sys
 import tempfile
 import time
 
+sys.path.insert(
+    0,
+    "/ApplicationSpace/NordOS/System/Libraries/kernel-api"
+)
+
+from nord_kernel_api import KernelAPI
 from platform_linux.boot import LIVE_MEDIUM, LIVE_ROOT
 
 MIN_DISK_BYTES = 8 * 1024**3
@@ -19,36 +24,45 @@ def descendants(device):
         yield from descendants(child)
 
 
-def install_disks():
-    medium = subprocess.check_output(
-        ["findmnt", "-nro", "MAJ:MIN", "--mountpoint", str(LIVE_MEDIUM)], text=True
-    ).strip()
-    if not medium or not Path("/sys/dev/block", medium).exists():
-        raise RuntimeError("The installer could not identify its boot drive.")
-
-    result = subprocess.check_output(
-        ["lsblk", "--json", "--bytes", "--output",
-         "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,RO,MAJ:MIN,MOUNTPOINTS"],
-        text=True,
+def install_disks(kernel_api=None):
+    api = (
+        kernel_api
+        if kernel_api is not None
+        else KernelAPI()
     )
-    for disk in json.loads(result)["blockdevices"]:
-        if disk["type"] != "disk" or disk["ro"] or disk["size"] < MIN_DISK_BYTES:
+
+    medium = api.mounted_device_id(LIVE_MEDIUM)
+
+    if not medium:
+        raise RuntimeError(
+            "The installer could not identify its boot drive."
+        )
+
+    for disk in api.storage_devices():
+        if (
+            disk["kind"] != "disk"
+            or disk["read_only"]
+            or disk["size_bytes"] < MIN_DISK_BYTES
+        ):
             continue
+
         if any(
-            node["maj:min"] == medium or any(node["mountpoints"] or [])
+            node["id"] == medium
+            or any(node["mount_points"] or [])
             for node in descendants(disk)
         ):
             continue
+
         yield disk
 
 
 def fingerprint(disk):
-    return "|".join(str(disk[key] or "") for key in ("maj:min", "size", "serial"))
+    return "|".join(str(disk[key] or "") for key in ("id", "size_bytes", "serial"))
 
 
 def description(disk):
     model = (disk["model"] or "Drive").strip()
-    size = disk["size"] / 10**9
+    size = disk["size_bytes"] / 10**9
     serial = (disk["serial"] or "").strip()
     detail = f"{serial} · " if serial else ""
     return f"{model} · {size:.1f} GB · {detail}{os.path.basename(disk['path'])}"

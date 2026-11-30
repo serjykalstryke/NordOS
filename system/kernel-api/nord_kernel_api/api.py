@@ -82,3 +82,24 @@ class KernelAPI:
             )
 
         return self._adapter.request_power(action)
+
+    def storage_devices(self):
+        """Return the physical and logical storage device tree.
+
+        Device identifiers are opaque platform identifiers.
+        This operation does not modify storage.
+        """
+
+        return self._adapter.storage_devices()
+
+    def mounted_device_id(self, mountpoint):
+        """Identify the device backing an exact mountpoint."""
+
+        mountpoint = Path(mountpoint)
+
+        if not mountpoint.is_absolute():
+            raise KernelAPIError(
+                "An absolute mountpoint is required."
+            )
+
+        return self._adapter.mounted_device_id(mountpoint)
