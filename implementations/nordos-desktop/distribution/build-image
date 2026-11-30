@@ -1,0 +1,187 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+
+if [[ "$EUID" -ne 0 ]]; then
+    echo "Image generation requires root."
+    exit 1
+fi
+
+if [[ "$#" -ne 2 ]]; then
+    echo "Usage: build-image ROOTFS OUTPUT_DIRECTORY"
+    exit 1
+fi
+
+ROOT="$(realpath -e "$1")"
+OUTPUT="$(realpath -m "$2")"
+
+NAME="NordOS-0.1.0-Developer-Preview-amd64.iso"
+
+if [[ "$ROOT" == "/" || "$OUTPUT" == "$ROOT" ||
+      "$OUTPUT" == "$ROOT/"* ]]; then
+    echo "Unsafe build directory."
+    exit 1
+fi
+
+mkdir -p "$OUTPUT"
+
+if [[ -e "$OUTPUT/$NAME" ]]; then
+    echo "Output image already exists."
+    exit 1
+fi
+
+echo "=== Validate image prerequisites ==="
+
+for command in \
+    chroot findmnt mksquashfs grub-mkstandalone \
+    mkfs.vfat mmd mcopy xorriso sha256sum
+do
+    command -v "$command" >/dev/null
+done
+
+for executable in \
+    /usr/bin/cutefish-compositor \
+    /usr/bin/cutefish-wayland-session \
+    /usr/bin/cutefish-settings \
+    /usr/local/bin/nord-user-api
+do
+    chroot "$ROOT" test -x "$executable"
+done
+
+for directory in \
+    UserSpace/Home \
+    ApplicationSpace/NordOS \
+    ApplicationSpace/Linux/System/Runtime/Arch \
+    ApplicationSpace/Linux/System/Runtime/Debian \
+    KernelSpace
+do
+    test -d "$ROOT/$directory"
+done
+
+remaining="$(
+    findmnt -rn -o TARGET |
+        awk -v root="$ROOT" \
+        '$0 == root || index($0, root "/") == 1'
+)"
+
+if [[ -n "$remaining" ]]; then
+    echo "Unexpected target filesystem mounts:"
+    printf '%s\n' "$remaining"
+    exit 1
+fi
+
+echo "=== Select kernel and initramfs ==="
+
+KERNEL="$(
+    find "$ROOT/boot" \
+        -maxdepth 1 \
+        -type f \
+        -name 'vmlinuz-*' \
+        -printf '%f\n' |
+        sort -V | tail -1
+)"
+
+test -n "$KERNEL"
+
+VERSION="${KERNEL#vmlinuz-}"
+
+test -s "$ROOT/boot/$KERNEL"
+test -s "$ROOT/boot/initrd.img-$VERSION"
+
+echo "Kernel: $VERSION"
+
+WORK="$(mktemp -d "$OUTPUT/.nordos-image.XXXXXX")"
+
+cleanup() {
+    rm -rf -- "$WORK"
+}
+
+trap cleanup EXIT
+
+ISO="$WORK/iso"
+
+mkdir -p "$ISO/live" "$ISO/EFI/BOOT"
+
+cp "$ROOT/boot/$KERNEL" \
+    "$ISO/live/vmlinuz"
+
+cp "$ROOT/boot/initrd.img-$VERSION" \
+    "$ISO/live/initrd.img"
+
+echo "=== Compress NordOS filesystem ==="
+
+mksquashfs \
+    "$ROOT" \
+    "$ISO/live/filesystem.squashfs" \
+    -comp zstd \
+    -Xcompression-level 10 \
+    -noappend \
+    -processors 4
+
+echo "=== Generate boot configuration ==="
+
+touch "$ISO/nordos-boot"
+
+cat > "$WORK/grub.cfg" <<'GRUB'
+set default=0
+set timeout=5
+
+menuentry "NordOS Developer Preview" {
+    search --no-floppy --file --set=root /nordos-boot
+    linux /live/vmlinuz boot=live
+    initrd /live/initrd.img
+}
+
+menuentry "NordOS Developer Preview (console)" {
+    search --no-floppy --file --set=root /nordos-boot
+    linux /live/vmlinuz boot=live systemd.unit=multi-user.target
+    initrd /live/initrd.img
+}
+GRUB
+
+grub-mkstandalone \
+    -O x86_64-efi \
+    --locales='' \
+    -o "$ISO/EFI/BOOT/BOOTX64.EFI" \
+    "boot/grub/grub.cfg=$WORK/grub.cfg"
+
+echo "=== Generate EFI system partition ==="
+
+truncate -s 20M "$WORK/efi.img"
+
+mkfs.vfat -F 16 -n NORDOS "$WORK/efi.img"
+
+mmd -i "$WORK/efi.img" \
+    ::/EFI ::/EFI/BOOT
+
+mcopy -i "$WORK/efi.img" \
+    "$ISO/EFI/BOOT/BOOTX64.EFI" \
+    ::/EFI/BOOT/BOOTX64.EFI
+
+echo "=== Assemble NordOS ISO ==="
+
+xorriso -as mkisofs \
+    -r -J \
+    -V NORDOS \
+    -o "$WORK/$NAME" \
+    -partition_offset 16 \
+    --protective-msdos-label \
+    -append_partition 2 0xef "$WORK/efi.img" \
+    -appended_part_as_gpt \
+    -e '--interval:appended_partition_2:all::' \
+    -no-emul-boot \
+    "$ISO"
+
+echo "=== Generate checksum ==="
+
+(
+    cd "$WORK"
+    sha256sum "$NAME" > "$NAME.sha256"
+    sha256sum -c "$NAME.sha256"
+)
+
+mv "$WORK/$NAME" "$OUTPUT/"
+mv "$WORK/$NAME.sha256" "$OUTPUT/"
+
+echo "Image: $OUTPUT/$NAME"
+echo "NORDOS IMAGE BUILD COMPLETE"
