@@ -1,0 +1,118 @@
+# Nord Kernel API
+
+The Nord Kernel API implements the boundary between
+Application Space and Kernel Space defined as the Nord
+System API in the NordOS architectural vision.
+
+Linux is the first supported kernel backend, not the
+defining architecture of NordOS.
+
+## Architectural responsibilities
+
+- User Space owns personal content and the user environment.
+- Application Space owns application execution and system services.
+- Kernel Space provides low-level execution and hardware access.
+
+The User API mediates access to User Space resources.
+The Kernel API provides system capabilities to authorized
+Application Space components.
+
+## Implemented system capabilities
+
+The Python implementation currently provides:
+
+- Host architecture detection
+- System information
+- Process execution
+- Power management
+- Storage discovery
+- Network management
+- Firmware detection
+- Boot configuration
+- Filesystem mount detection
+
+Platform-specific implementations reside in adapters.
+
+## Native graphics, display and input
+
+The Kernel API is an architectural interface, not a
+requirement that every capability use one programming
+language, library or communication transport.
+
+Nord Compositor provides existing native C++ interfaces
+for performance-sensitive hardware capabilities.
+
+| Capability | Native interface |
+| --- | --- |
+| Display configuration | display/native_display_delegate.h |
+| Rendering | render/renderer.h |
+| Device sessions | backend/session/session.h |
+| Hardware presentation | backend/drm/drm_device_api.h |
+| Input delivery | input/event_sink.h |
+
+The Linux implementation uses DRM, EGL, libseat and libinput.
+
+The compositor also supports headless operation for testing
+without physical display hardware.
+
+The compositor remains Application Space infrastructure.
+Its platform-facing interfaces and backend implementations
+form part of the native system capability boundary.
+
+Applications ordinarily use the window system and toolkit,
+rather than directly managing display hardware or input devices.
+
+## Performance
+
+Graphics buffers, synchronization primitives and input
+events must not be routed through unnecessary Python or
+serialized service calls.
+
+Native rendering paths remain available.
+
+## Kernel independence
+
+Existing native interfaces are reusable foundations.
+
+Some currently expose Linux-specific concepts, including
+DRM, DMA-BUF and evdev identifiers. Their eventual
+replacement or generalization will follow the requirements
+of additional kernel implementations.
+
+## Security
+
+An interface alone does not enforce isolation.
+
+Existing operating-system permissions and authorization
+mechanisms remain authoritative.
+
+The Python interfaces currently execute within the caller's
+existing privileges.
+
+Full architectural isolation, runtime confinement and
+capability enforcement require further implementation.
+
+Privileged destructive storage operations remain under
+the authority of the installation service.
+
+## Native validation
+
+Validated compositor revision: 154b3a67d3d9
+
+All 28 selected CTest entries passed across two runs,
+including the isolation fixtures.
+
+The DRM output suite completed successfully in 81.62
+seconds after temporarily increasing its test timeout.
+
+No compositor source modifications were required.
+
+## Scope
+
+The Kernel API serves NordOS requirements.
+
+Existing components are retained where useful, but upstream
+compatibility does not govern the architecture.
+
+No additional abstraction is required solely to consolidate
+interfaces into one library.
