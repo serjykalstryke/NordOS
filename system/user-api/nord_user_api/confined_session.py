@@ -8,7 +8,10 @@ from .api import API_VERSION
 from .permissions import PermissionDenied
 
 
-MAX_MESSAGE_BYTES = 65536
+from .large_requests import (
+    MAX_MESSAGE_BYTES,
+    receive_request,
+)
 
 ALLOWED_OPERATIONS = {
     "documents.folders": {
@@ -43,8 +46,8 @@ class SessionBroker:
         self._user_api = user_api
         self._application_id = application_id
 
-    def handle(self, message):
-        if len(message) > MAX_MESSAGE_BYTES:
+    def handle(self, message, *, max_bytes=MAX_MESSAGE_BYTES):
+        if len(message) > max_bytes:
             return failure("Request too large.")
 
         try:
@@ -96,16 +99,21 @@ class SessionBroker:
 
         while True:
             try:
-                message = channel.recv(MAX_MESSAGE_BYTES + 1)
+                message, limit = receive_request(channel)
             except socket.timeout:
                 continue
             except OSError:
                 return
+            except ValueError as error:
+                response = failure(str(error))
+            else:
+                if not message:
+                    return
 
-            if not message:
-                return
-
-            response = self.handle(message)
+                response = self.handle(
+                    message,
+                    max_bytes=limit
+                )
 
             encoded = json.dumps(response).encode("utf-8")
 

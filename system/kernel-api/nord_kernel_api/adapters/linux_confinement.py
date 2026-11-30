@@ -114,6 +114,9 @@ def execute_confined(
             "--setenv",
             "NORD_USER_API_CHANNEL",
             "stdin-seqpacket-v1",
+            "--setenv",
+            "NORD_USER_API_LARGE_REQUESTS",
+            "sealed-memfd-v1",
         ]
 
     try:

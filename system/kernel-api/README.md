@@ -139,8 +139,22 @@ that identity through request fields.
 The initial broker permits document directory discovery and
 text exports. Both remain subject to User API authorization.
 
-Messages and responses are bounded to 64 KiB. Other operations
-are denied.
+Ordinary requests and responses are bounded to 64 KiB.
+
+Larger requests may be transferred through a sealed memory file
+using SCM_RIGHTS on the existing private session socket.
+
+The broker accepts exactly one sealed descriptor with the
+NORD-USER-API-FD/1 packet marker. Write, growth and shrink seals
+are mandatory, along with the seal lock.
+
+The encoded JSON request limit is 32 MiB. Existing document
+content limits and authorization policies remain unchanged.
+
+Support is advertised through
+NORD_USER_API_LARGE_REQUESTS=sealed-memfd-v1.
+
+Other operations are denied.
 
 The broker has no public listening socket and runs without
 additional operating-system privileges.

@@ -1,4 +1,8 @@
+import array
+import fcntl
 import json
+import socket
+import threading
 import os
 import tempfile
 import unittest
@@ -6,6 +10,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
+from nord_user_api.large_requests import (
+    LARGE_REQUEST_MARKER,
+    MAX_REQUEST_BYTES,
+    REQUIRED_SEALS,
+)
 from nord_kernel_api import KernelAPI
 from nord_user_api.api import UserAPI
 from nord_user_api.confined_session import (
@@ -195,6 +204,233 @@ class SessionBrokerTest(unittest.TestCase):
 
         self.assertEqual(
             self.authorizer.call_count, 3
+        )
+
+        for call in self.authorizer.call_args_list:
+            self.assertEqual(
+                call.args[0].application,
+                "test.application"
+            )
+
+
+    def descriptor_exchange(self, fd, packet=None):
+        server, client = socket.socketpair(
+            socket.AF_UNIX,
+            socket.SOCK_SEQPACKET
+        )
+
+        with server, client:
+            client.settimeout(5)
+
+            worker = threading.Thread(
+                target=self.broker.serve,
+                args=(server,)
+            )
+
+            worker.start()
+
+            try:
+                client.sendmsg(
+                    [packet or LARGE_REQUEST_MARKER],
+                    [(
+                        socket.SOL_SOCKET,
+                        socket.SCM_RIGHTS,
+                        array.array("i", [fd])
+                    )]
+                )
+
+                return json.loads(client.recv(65536))
+
+            finally:
+                client.shutdown(socket.SHUT_RDWR)
+                worker.join()
+
+    def make_request_file(self, message, sealed=True):
+        fd = os.memfd_create(
+            "nord-test-request",
+            os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING
+        )
+
+        self.addCleanup(os.close, fd)
+
+        with os.fdopen(fd, "wb", closefd=False) as stream:
+            stream.write(message)
+
+        if sealed:
+            fcntl.fcntl(
+                fd,
+                fcntl.F_ADD_SEALS,
+                REQUIRED_SEALS
+            )
+
+        return fd
+
+    def test_large_sealed_document_export(self):
+        text = "A winter morning.\n" * 65536
+
+        message = json.dumps({
+            "version": 1,
+            "operation": "documents.export_text",
+            "filename": "manuscript.txt",
+            "text": text,
+        }).encode("utf-8")
+
+        response = self.descriptor_exchange(
+            self.make_request_file(message)
+        )
+
+        self.assertTrue(response["ok"])
+
+        self.assertEqual(
+            (self.documents / "manuscript.txt").read_text(),
+            text
+        )
+
+        self.authorizer.assert_called_once()
+
+    def test_unsealed_request_is_rejected(self):
+        fd = self.make_request_file(
+            b"x" * 131072,
+            sealed=False
+        )
+
+        response = self.descriptor_exchange(fd)
+
+        self.assertFalse(response["ok"])
+        self.authorizer.assert_not_called()
+
+    def test_oversized_sealed_request_is_rejected(self):
+        fd = self.make_request_file(
+            b"",
+            sealed=False
+        )
+
+        os.ftruncate(fd, MAX_REQUEST_BYTES + 1)
+
+        fcntl.fcntl(
+            fd,
+            fcntl.F_ADD_SEALS,
+            REQUIRED_SEALS
+        )
+
+        response = self.descriptor_exchange(fd)
+
+        self.assertFalse(response["ok"])
+        self.authorizer.assert_not_called()
+
+    def test_unexpected_descriptor_is_rejected(self):
+        fd = self.make_request_file(
+            b"x" * 131072
+        )
+
+        response = self.descriptor_exchange(
+            fd,
+            b'{"version":1,"operation":"documents.folders"}'
+        )
+
+        self.assertFalse(response["ok"])
+        self.authorizer.assert_not_called()
+
+    @unittest.skipUnless(
+        os.environ.get("NORD_TEST_CONFINEMENT") == "1",
+        "Live namespace validation not requested"
+    )
+    def test_live_confined_large_export(self):
+        application = self.root / "large-application"
+        data = self.root / "large-data"
+
+        application.mkdir(mode=0o700)
+        data.mkdir(mode=0o700)
+
+        program = application / "launch"
+
+        program.write_text("""#!/usr/bin/python3
+import array
+import fcntl
+import json
+import os
+import socket
+
+assert os.environ["NORD_USER_API_LARGE_REQUESTS"] == "sealed-memfd-v1"
+
+channel = socket.socket(fileno=os.dup(0))
+channel.settimeout(5)
+
+def export(filename):
+    message = json.dumps({
+        "version": 1,
+        "operation": "documents.export_text",
+        "filename": filename,
+        "text": "NordOS manuscript.\\n" * 65536
+    }).encode("utf-8")
+
+    fd = os.memfd_create(
+        "manuscript",
+        os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING
+    )
+
+    try:
+        with os.fdopen(fd, "wb", closefd=False) as stream:
+            stream.write(message)
+
+        fcntl.fcntl(
+            fd,
+            fcntl.F_ADD_SEALS,
+            fcntl.F_SEAL_WRITE |
+            fcntl.F_SEAL_SHRINK |
+            fcntl.F_SEAL_GROW |
+            fcntl.F_SEAL_SEAL
+        )
+
+        channel.sendmsg(
+            [b"NORD-USER-API-FD/1"],
+            [(socket.SOL_SOCKET,
+              socket.SCM_RIGHTS,
+              array.array("i", [fd]))]
+        )
+
+    finally:
+        os.close(fd)
+
+    return json.loads(channel.recv(65536))
+
+assert not export("denied.txt")["ok"]
+assert export("large.txt")["ok"]
+
+channel.close()
+
+print("Live sealed document transport validated.")
+""")
+
+        program.chmod(0o755)
+
+        self.authorizer.side_effect = (
+            lambda permission:
+                permission.filename != "denied.txt"
+        )
+
+        result = run_confined_session(
+            self.api,
+            KernelAPI(),
+            "test.application",
+            application,
+            "launch",
+            data
+        )
+
+        self.assertEqual(result, 0)
+
+        self.assertFalse(
+            (self.documents / "denied.txt").exists()
+        )
+
+        self.assertEqual(
+            (self.documents / "large.txt").read_text(),
+            "NordOS manuscript.\n" * 65536
+        )
+
+        self.assertEqual(
+            self.authorizer.call_count, 2
         )
 
         for call in self.authorizer.call_args_list:
