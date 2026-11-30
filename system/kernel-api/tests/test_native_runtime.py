@@ -315,7 +315,12 @@ class NativeRuntimeTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            self.authorizer.call_count, 3
+            (self.documents / "large-native.md").read_text(),
+            "N" * (1024 * 1024)
+        )
+
+        self.assertEqual(
+            self.authorizer.call_count, 5
         )
 
         for call in self.authorizer.call_args_list:

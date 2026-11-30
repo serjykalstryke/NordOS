@@ -111,6 +111,37 @@ int main()
         return 6;
     }
 
+    const std::string manuscript(
+        1024 * 1024, 'N');
+
+    auto largeDenied = request(
+        "documents.export_text",
+        {
+            {"filename", "denied.txt"},
+            {"text", manuscript}
+        });
+
+    if (!largeDenied || largeDenied->ok ||
+        largeDenied->error != "User authorization denied.") {
+        std::cerr << "Large request denial failed.\n";
+        return 7;
+    }
+
+    auto largeExport = request(
+        "documents.export_text",
+        {
+            {"filename", "large-native.md"},
+            {"text", manuscript}
+        });
+
+    if (!largeExport || !largeExport->ok) {
+        std::cerr << "Large native export failed.\n";
+        return 8;
+    }
+
+    std::cout
+        << "Native C++ sealed document transport validated.\n";
+
     std::cout
         << "Native C++ User API session validated.\n";
 
