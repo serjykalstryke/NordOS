@@ -4,7 +4,11 @@ import os
 import plistlib
 from pathlib import Path
 
-from .backends import BackendError, create_backends
+from .backends import (
+    BackendError,
+    ISOLATED_PROFILES,
+    create_backends,
+)
 from .documents import Documents
 from .permissions import PermissionRequest, PermissionDenied, deny
 
@@ -101,7 +105,7 @@ class UserAPI:
                 f"Runtime unavailable: {app['environment']}"
             )
 
-        if app.get("runtime_profile") == "isolated-v1":
+        if app.get("runtime_profile") in ISOLATED_PROFILES:
             from .runtime import launch_isolated
 
             return launch_isolated(

@@ -333,6 +333,32 @@ Run the test from an active Wayland session:
 No production application profile is modified by
 this integration test.
 
+## Registered graphical runtime profile
+
+Installed native application manifests may select one
+of the following runtime profiles:
+
+- legacy: transitional unrestricted native execution.
+- isolated-v1: confined execution with a private User API
+  session and private application data.
+- isolated-graphical-v1: isolated execution with authorized
+  Wayland and GPU capabilities.
+
+The installed manifest is authoritative. User Space
+application references cannot grant runtime capabilities.
+
+The graphical profile retains existing filesystem and
+network confinement. Direct document opening remains
+unavailable until the authorized import mechanism is
+implemented.
+
+Failure to establish graphical or GPU capabilities never
+causes fallback to unrestricted execution.
+
+The live integration test exercises registered application
+launch, session-bound document authorization, persistent
+private data and hardware-accelerated native presentation.
+
 ## Trusted application registration
 
 Native application references in User Space must match the

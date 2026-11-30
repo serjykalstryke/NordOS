@@ -6,7 +6,7 @@ import stat
 
 from pathlib import Path
 
-from .backends import BackendError
+from .backends import BackendError, ISOLATED_PROFILES
 from .confined_session import run_confined_session
 
 
@@ -50,7 +50,9 @@ def launch_isolated(
     document=None,
     appliance=False
 ):
-    if app.get("runtime_profile") != "isolated-v1":
+    profile = app.get("runtime_profile")
+
+    if profile not in ISOLATED_PROFILES:
         raise BackendError(
             "Application has no supported isolation profile."
         )
@@ -83,6 +85,8 @@ def launch_isolated(
         else ()
     )
 
+    graphical = profile == "isolated-graphical-v1"
+
     exit_code = run_confined_session(
         user_api,
         backend.kernel_api,
@@ -90,12 +94,14 @@ def launch_isolated(
         payload,
         launcher.relative_to(payload),
         data,
-        arguments
+        arguments,
+        graphical=graphical,
+        gpu=graphical
     )
 
     return {
         "application": app["id"],
         "state": "exited",
         "exit_code": exit_code,
-        "runtime_profile": "isolated-v1",
+        "runtime_profile": profile,
     }

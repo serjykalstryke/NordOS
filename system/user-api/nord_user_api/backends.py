@@ -10,6 +10,11 @@ from nord_kernel_api import KernelAPI
 
 _TRUSTED_UID = 0
 
+ISOLATED_PROFILES = (
+    "isolated-v1",
+    "isolated-graphical-v1",
+)
+
 
 class BackendError(Exception):
     pass
@@ -133,7 +138,7 @@ class NordOSBackend(ApplicationBackend):
                 "NordOSRuntimeProfile", "legacy"
             )
 
-            if profile not in ("legacy", "isolated-v1"):
+            if profile not in ("legacy", *ISOLATED_PROFILES):
                 raise BackendError(
                     "Unsupported application runtime profile."
                 )

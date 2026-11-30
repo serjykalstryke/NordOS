@@ -330,5 +330,263 @@ class NativeRuntimeTest(unittest.TestCase):
             )
 
 
+    def test_graphical_profile_is_authoritative(self):
+        for installed, reference in (
+            ("isolated-v1", "isolated-graphical-v1"),
+            ("isolated-graphical-v1", "legacy"),
+        ):
+            with self.subTest(
+                installed=installed,
+                reference=reference
+            ):
+                self.write_manifest(
+                    NordOSRuntimeProfile=installed
+                )
+
+                self.reference.write_bytes(
+                    plistlib.dumps({
+                        **self.identity,
+                        "NordOSRuntimeProfile": reference,
+                    })
+                )
+
+                self.assertEqual(
+                    self.api.information(
+                        "test.runtime"
+                    )["runtime_profile"],
+                    installed
+                )
+
+    def test_runtime_capability_routing(self):
+        for profile in (
+            "isolated-v1",
+            "isolated-graphical-v1",
+        ):
+            with self.subTest(profile=profile):
+                self.write_manifest(
+                    NordOSRuntimeProfile=profile
+                )
+
+                kernel = Mock()
+                kernel.architecture.return_value = "amd64"
+                kernel.execute_confined.return_value = 29
+
+                with patch.object(
+                    self.backend, "kernel_api", kernel
+                ):
+                    result = self.api.launch(
+                        "test.runtime",
+                        appliance=True
+                    )
+
+                self.assertEqual(result["exit_code"], 29)
+
+                self.assertEqual(
+                    result["runtime_profile"],
+                    profile
+                )
+
+                kernel.execute_confined.assert_called_once()
+                kernel.execute.assert_not_called()
+
+                call = kernel.execute_confined.call_args
+
+                self.assertEqual(
+                    call.args[3],
+                    ("--appliance",)
+                )
+
+                self.assertIn(
+                    "request_channel", call.kwargs
+                )
+
+                if profile == "isolated-graphical-v1":
+                    self.assertIs(
+                        call.kwargs["graphical"], True
+                    )
+                    self.assertIs(
+                        call.kwargs["gpu"], True
+                    )
+                else:
+                    self.assertNotIn(
+                        "graphical", call.kwargs
+                    )
+                    self.assertNotIn(
+                        "gpu", call.kwargs
+                    )
+
+    def test_graphical_profile_rejects_direct_document(self):
+        self.write_manifest(
+            NordOSRuntimeProfile="isolated-graphical-v1"
+        )
+
+        document = self.documents / "private.txt"
+        document.write_text("Private user content")
+
+        with patch.object(
+            self.backend, "kernel_api"
+        ) as kernel:
+            kernel.architecture.return_value = "amd64"
+
+            with self.assertRaises(BackendError):
+                self.api.launch(
+                    "test.runtime",
+                    document=document
+                )
+
+            kernel.execute_confined.assert_not_called()
+            kernel.execute.assert_not_called()
+
+    def test_graphical_failure_never_falls_back(self):
+        from nord_kernel_api import KernelAPIError
+
+        self.write_manifest(
+            NordOSRuntimeProfile="isolated-graphical-v1"
+        )
+
+        kernel = Mock()
+        kernel.architecture.return_value = "amd64"
+
+        kernel.execute_confined.side_effect = KernelAPIError(
+            "GPU unavailable."
+        )
+
+        with patch.object(
+            self.backend, "kernel_api", kernel
+        ):
+            with self.assertRaises(KernelAPIError):
+                self.api.launch("test.runtime")
+
+        kernel.execute_confined.assert_called_once()
+        kernel.execute.assert_not_called()
+
+    @unittest.skipUnless(
+        os.environ.get("NORD_TEST_CONFINEMENT") == "1"
+        and os.environ.get("NORD_TEST_GPU") == "1"
+        and os.environ.get("NORD_TEST_WAYLAND") == "1"
+        and os.environ.get("NORD_NATIVE_GRAPHICS_PAYLOAD"),
+        "Native graphics integration probe not supplied"
+    )
+    def test_live_registered_graphical_pipeline(self):
+        import shutil
+
+        self.write_manifest(
+            NordOSRuntimeProfile="isolated-graphical-v1"
+        )
+
+        payload = Path(
+            os.environ["NORD_NATIVE_GRAPHICS_PAYLOAD"]
+        )
+
+        shutil.copy2(
+            payload / "launch",
+            self.launcher.parent / "graphics"
+        )
+
+        for filename in (
+            "libnord-toolkit.so.1",
+            "libnord-toolkit-base.so.1",
+        ):
+            shutil.copy2(
+                payload / filename,
+                self.launcher.parent / filename
+            )
+
+        self.launcher.write_text("""#!/usr/bin/python3
+import json
+import os
+import socket
+from pathlib import Path
+
+for directory in (
+    "/UserSpace",
+    "/ApplicationSpace",
+    "/KernelSpace",
+    "/dev/input",
+):
+    assert not Path(directory).exists()
+
+assert os.environ["HOME"] == "/data"
+assert os.environ["WAYLAND_DISPLAY"] == "wayland-0"
+assert os.environ["NORD_GPU_RENDER_NODE"]
+assert os.environ["NORD_USER_API_CHANNEL"] == "stdin-seqpacket-v1"
+
+channel = socket.socket(fileno=os.dup(0))
+channel.settimeout(10)
+
+def export(filename):
+    request = {
+        "version": 1,
+        "operation": "documents.export_text",
+        "filename": filename,
+        "text": "Registered graphical runtime validated."
+    }
+
+    channel.send(json.dumps(request).encode())
+    return json.loads(channel.recv(65536))
+
+assert not export("denied-graphics.txt")["ok"]
+assert export("allowed-graphics.txt")["ok"]
+
+channel.close()
+
+Path("/data/graphical-state").write_text("ready")
+
+print("Graphical User API authorization validated.", flush=True)
+
+program = "/app/Contents/MacOS/graphics"
+
+os.execv(program, [program])
+""")
+
+        self.launcher.chmod(0o755)
+
+        self.authorizer.side_effect = (
+            lambda permission:
+            permission.filename != "denied-graphics.txt"
+        )
+
+        result = self.api.launch("test.runtime")
+
+        self.assertEqual(result["exit_code"], 0)
+
+        self.assertEqual(
+            result["runtime_profile"],
+            "isolated-graphical-v1"
+        )
+
+        self.assertFalse(
+            (self.documents / "denied-graphics.txt").exists()
+        )
+
+        self.assertEqual(
+            (
+                self.documents / "allowed-graphics.txt"
+            ).read_text(),
+            "Registered graphical runtime validated."
+        )
+
+        self.assertEqual(self.authorizer.call_count, 2)
+
+        for call in self.authorizer.call_args_list:
+            self.assertEqual(
+                call.args[0].application,
+                "test.runtime"
+            )
+
+        data = application_data(
+            self.home, "test.runtime"
+        )
+
+        self.assertEqual(
+            (data / "graphical-state").read_text(),
+            "ready"
+        )
+
+        print(
+            "Registered graphical application pipeline validated."
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
