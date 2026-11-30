@@ -1,9 +1,9 @@
 """Application environment adapters."""
 
 import os
-import subprocess
-import sys
 from pathlib import Path
+
+from nord_kernel_api import KernelAPI
 
 
 class BackendError(Exception):
@@ -25,7 +25,13 @@ class NordOSBackend(ApplicationBackend):
 
     available = True
 
-    def __init__(self, application_space):
+    def __init__(self, application_space, kernel_api=None):
+        self.kernel_api = (
+            kernel_api
+            if kernel_api is not None
+            else KernelAPI()
+        )
+
         self.applications = (
             Path(application_space) / "NordOS" / "Applications"
         )
@@ -51,9 +57,10 @@ class NordOSBackend(ApplicationBackend):
 
     def launch(self, app, document=None, appliance=False):
 
-        if (app["architecture"], os.uname().machine) != (
-            "amd64", "x86_64"
-        ):
+        if (
+            app["architecture"],
+            self.kernel_api.architecture()
+        ) != ("amd64", "amd64"):
             raise BackendError("Unsupported architecture.")
 
         command = [str(self.resolve(app))]
@@ -64,16 +71,15 @@ class NordOSBackend(ApplicationBackend):
         if document is not None:
             command.append(str(document))
 
-        result = subprocess.run(
-            command,
-            stdout=sys.stderr,
-            check=False
+        exit_code = self.kernel_api.execute(
+            Path(command[0]),
+            command[1:]
         )
 
         return {
             "application": app["id"],
             "state": "exited",
-            "exit_code": result.returncode
+            "exit_code": exit_code
         }
 
 

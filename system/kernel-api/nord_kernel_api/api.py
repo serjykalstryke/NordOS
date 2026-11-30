@@ -1,0 +1,66 @@
+"""Kernel-independent system capability interface."""
+
+import sys
+
+from pathlib import Path
+
+
+API_VERSION = 1
+
+
+class KernelAPIError(Exception):
+    pass
+
+
+class KernelAPI:
+    """Internal interface for trusted system components.
+
+    Executes with the caller's existing OS privileges.
+    Does not grant additional privileges or authorize apps.
+    """
+
+    def __init__(self, adapter=None):
+        if adapter is None:
+            if sys.platform != "linux":
+                raise KernelAPIError(
+                    "No supported kernel adapter."
+                )
+
+            from .adapters.linux import LinuxKernelAdapter
+
+            adapter = LinuxKernelAdapter()
+
+        self._adapter = adapter
+
+    def architecture(self):
+        return self._adapter.architecture()
+
+    def system_information(self):
+        return self._adapter.system_information()
+
+    def execute(self, executable, arguments=()):
+        """Execute a resolved program without a shell."""
+
+        executable = Path(executable)
+
+        if not executable.is_absolute():
+            raise KernelAPIError(
+                "An absolute executable path is required."
+            )
+
+        if isinstance(arguments, (str, bytes)):
+            raise KernelAPIError(
+                "Arguments must be a sequence of strings."
+            )
+
+        arguments = tuple(arguments)
+
+        if not all(isinstance(arg, str)
+                   for arg in arguments):
+            raise KernelAPIError(
+                "Process arguments must be strings."
+            )
+
+        return self._adapter.execute(
+            executable, arguments
+        )

@@ -134,6 +134,14 @@ for module in __init__.py api.py backends.py cli.py; do
         exit 1
     fi
 done
+# Install the shared NordOS Kernel API.
+kernel_api_source="$api_source/../../kernel-api/nord_kernel_api"
+kernel_api_target="$root/ApplicationSpace/NordOS/System/Libraries/kernel-api/nord_kernel_api"
+
+for module in __init__.py api.py adapters/__init__.py adapters/linux.py; do
+    install -Dm644 "$kernel_api_source/$module" "$kernel_api_target/$module"
+done
+
 api_target="$root/ApplicationSpace/NordOS/System/Libraries/user-api/nord_user_api"
 
 mkdir -p "$api_target"
@@ -146,6 +154,7 @@ install -Dm755 /dev/stdin "$root/ApplicationSpace/NordOS/System/Services/nord-us
 #!/usr/bin/python3
 import sys
 sys.path.insert(0, "/ApplicationSpace/NordOS/System/Libraries/user-api")
+sys.path.insert(0, "/ApplicationSpace/NordOS/System/Libraries/kernel-api")
 from nord_user_api.cli import main
 sys.exit(main())
 USERAPI
