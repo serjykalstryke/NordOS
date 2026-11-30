@@ -69,6 +69,23 @@ def authorized_services(user_api, app):
     return tuple(granted)
 
 
+def authorized_outbound(user_api, app):
+    """Resolve optional outbound network authorization."""
+
+    if app.get("outbound_network") is not True:
+        return False
+
+    permission = PermissionRequest(
+        application=app["id"],
+        operation="network.outbound",
+        location="Network",
+        folder="",
+        filename=""
+    )
+
+    return user_api.authorizer(permission) is True
+
+
 def launch_isolated(
     user_api,
     backend,
@@ -113,6 +130,7 @@ def launch_isolated(
 
     graphical = profile == "isolated-graphical-v1"
     services = authorized_services(user_api, app)
+    outbound = authorized_outbound(user_api, app)
 
     exit_code = run_confined_session(
         user_api,
@@ -124,7 +142,8 @@ def launch_isolated(
         arguments,
         graphical=graphical,
         gpu=graphical,
-        services=services
+        services=services,
+        outbound=outbound
     )
 
     return {

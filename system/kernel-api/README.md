@@ -467,8 +467,24 @@ This is general outbound connectivity, potentially including
 LAN destinations. It does not guarantee Internet-only
 destination filtering or eliminate all network risks.
 
-Application-level authorization is implemented separately
-from this trusted Kernel API capability.
+Installed isolated application manifests may declare
+NordOSOutboundNetwork as a boolean property.
+
+The default is false. User Space references cannot
+override the installed declaration.
+
+The User API requires explicit per-launch authorization
+for network.outbound using the verified application
+identity. Denied access preserves offline execution.
+
+Outbound and named service permissions are independent.
+Neither permission implies the other.
+
+Confined applications cannot authorize their own network
+capabilities through the private User API session.
+
+Production permission dialogs must clearly distinguish
+named service access from general outbound connectivity.
 
 ## Trusted application registration
 

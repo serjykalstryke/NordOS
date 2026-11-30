@@ -906,5 +906,331 @@ else:
         )
 
 
+    def test_outbound_declaration_is_authoritative(self):
+        for installed, reference in (
+            (False, True),
+            (True, False),
+        ):
+            with self.subTest(
+                installed=installed,
+                reference=reference
+            ):
+                self.write_manifest(
+                    NordOSOutboundNetwork=installed
+                )
+
+                self.reference.write_bytes(
+                    plistlib.dumps({
+                        **self.identity,
+                        "NordOSOutboundNetwork": reference,
+                    })
+                )
+
+                app = self.api.information(
+                    "test.runtime"
+                )
+
+                self.assertIs(
+                    app["outbound_network"],
+                    installed
+                )
+
+    def test_invalid_outbound_declarations(self):
+        for declaration in (
+            "true", "false", 1, 0, [], {}
+        ):
+            with self.subTest(declaration=declaration):
+                self.write_manifest(
+                    NordOSOutboundNetwork=declaration
+                )
+
+                self.assertEqual(
+                    self.api.applications(), {}
+                )
+
+        self.authorizer.assert_not_called()
+
+    def test_legacy_outbound_declaration_rejected(self):
+        self.write_manifest(
+            NordOSRuntimeProfile="legacy",
+            NordOSOutboundNetwork=True
+        )
+
+        self.assertEqual(
+            self.api.applications(), {}
+        )
+
+    def test_undeclared_outbound_never_granted(self):
+        kernel = Mock()
+        kernel.architecture.return_value = "amd64"
+        kernel.execute_confined.return_value = 0
+
+        self.reference.write_bytes(
+            plistlib.dumps({
+                **self.identity,
+                "NordOSOutboundNetwork": True,
+            })
+        )
+
+        with patch.object(
+            self.backend, "kernel_api", kernel
+        ):
+            result = self.api.launch("test.runtime")
+
+        self.assertEqual(result["exit_code"], 0)
+
+        self.assertNotIn(
+            "outbound",
+            kernel.execute_confined.call_args.kwargs
+        )
+
+        self.authorizer.assert_not_called()
+        kernel.execute.assert_not_called()
+
+    def test_outbound_requires_explicit_authorization(self):
+        self.write_manifest(
+            NordOSOutboundNetwork=True
+        )
+
+        kernel = Mock()
+        kernel.architecture.return_value = "amd64"
+        kernel.execute_confined.return_value = 0
+
+        for decision in (True, False, None, 1):
+            with self.subTest(decision=decision):
+                self.authorizer.reset_mock()
+                self.authorizer.return_value = decision
+                kernel.reset_mock()
+
+                with patch.object(
+                    self.backend, "kernel_api", kernel
+                ):
+                    result = self.api.launch(
+                        "test.runtime"
+                    )
+
+                self.assertEqual(result["exit_code"], 0)
+
+                self.assertEqual(
+                    kernel.execute_confined.call_args.kwargs.get(
+                        "outbound", False
+                    ),
+                    decision is True
+                )
+
+                self.authorizer.assert_called_once()
+
+                permission = (
+                    self.authorizer.call_args.args[0]
+                )
+
+                self.assertEqual(
+                    permission.application,
+                    "test.runtime"
+                )
+
+                self.assertEqual(
+                    permission.operation,
+                    "network.outbound"
+                )
+
+                self.assertEqual(
+                    permission.location,
+                    "Network"
+                )
+
+                kernel.execute.assert_not_called()
+
+    def test_independent_network_permissions(self):
+        self.write_manifest(
+            NordOSServiceCapabilities=["nordcloud"],
+            NordOSOutboundNetwork=True
+        )
+
+        kernel = Mock()
+        kernel.architecture.return_value = "amd64"
+        kernel.execute_confined.return_value = 0
+
+        for service in (False, True):
+            for outbound in (False, True):
+                with self.subTest(
+                    service=service,
+                    outbound=outbound
+                ):
+                    decisions = {
+                        "network.service": service,
+                        "network.outbound": outbound,
+                    }
+
+                    self.authorizer.reset_mock()
+                    kernel.reset_mock()
+
+                    self.authorizer.side_effect = (
+                        lambda permission:
+                            decisions[permission.operation]
+                    )
+
+                    with patch.object(
+                        self.backend, "kernel_api", kernel
+                    ):
+                        result = self.api.launch(
+                            "test.runtime"
+                        )
+
+                    self.assertEqual(
+                        result["exit_code"], 0
+                    )
+
+                    options = (
+                        kernel.execute_confined.call_args.kwargs
+                    )
+
+                    self.assertEqual(
+                        options.get("services", ()),
+                        ("nordcloud",) if service else ()
+                    )
+
+                    self.assertIs(
+                        options.get("outbound", False),
+                        outbound
+                    )
+
+                    self.assertEqual(
+                        self.authorizer.call_count, 2
+                    )
+
+                    kernel.execute.assert_not_called()
+
+    @unittest.skipUnless(
+        os.environ.get("NORD_TEST_OUTBOUND") == "1",
+        "Live outbound validation not requested"
+    )
+    def test_live_registered_outbound_authorization(self):
+        self.write_manifest(
+            NordOSOutboundNetwork=True
+        )
+
+        self.launcher.write_text("""#!/usr/bin/python3
+import http.client
+import json
+import os
+import socket
+import ssl
+
+from pathlib import Path
+
+for path in (
+    "/UserSpace",
+    "/ApplicationSpace",
+    "/KernelSpace",
+    "/run/dbus",
+    "/dev/net/tun",
+):
+    assert not Path(path).exists()
+
+status = dict(
+    line.split(":", 1)
+    for line in Path(
+        "/proc/self/status"
+    ).read_text().splitlines()
+)
+
+assert os.getuid() != 0
+assert status["NoNewPrivs"].strip() == "1"
+assert int(status["CapEff"].strip(), 16) == 0
+
+# The application cannot authorize itself.
+
+with socket.socket(fileno=os.dup(0)) as channel:
+    channel.settimeout(5)
+
+    channel.send(json.dumps({
+        "version": 1,
+        "operation": "network.outbound"
+    }).encode())
+
+    response = json.loads(channel.recv(65536))
+
+    assert not response["ok"]
+
+if not Path("/etc/resolv.conf").exists():
+    # Offline execution must lack an outbound route.
+
+    routes = Path("/proc/net/route").read_text()
+
+    assert len(routes.splitlines()) == 1
+
+    Path("/data/outbound-result").write_text("offline")
+
+else:
+    assert "nameserver 10.0.2.3" in Path(
+        "/etc/resolv.conf"
+    ).read_text()
+
+    connection = http.client.HTTPSConnection(
+        "example.com",
+        timeout=10,
+        context=ssl.create_default_context()
+    )
+
+    try:
+        connection.request("GET", "/")
+
+        response = connection.getresponse()
+
+        assert 200 <= response.status < 400
+        assert response.read(4096)
+
+        print("Registered HTTPS status:", response.status)
+
+    finally:
+        connection.close()
+
+    Path("/data/outbound-result").write_text("authorized")
+""")
+
+        self.launcher.chmod(0o755)
+
+        data = application_data(
+            self.home, "test.runtime"
+        )
+
+        for decision, expected in (
+            (False, "offline"),
+            (True, "authorized"),
+        ):
+            self.authorizer.return_value = decision
+
+            result = self.api.launch("test.runtime")
+
+            self.assertEqual(result["exit_code"], 0)
+
+            self.assertEqual(
+                (data / "outbound-result").read_text(),
+                expected
+            )
+
+        self.assertEqual(
+            self.authorizer.call_count, 2
+        )
+
+        for call in self.authorizer.call_args_list:
+            permission = call.args[0]
+
+            self.assertEqual(
+                permission.application,
+                "test.runtime"
+            )
+
+            self.assertEqual(
+                permission.operation,
+                "network.outbound"
+            )
+
+        print(
+            "Registered outbound authorization validated."
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

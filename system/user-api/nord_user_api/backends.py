@@ -164,10 +164,26 @@ class NordOSBackend(ApplicationBackend):
                     "Invalid application service capabilities."
                 )
 
+            outbound = installed.get(
+                "NordOSOutboundNetwork", False
+            )
+
+            if (
+                not isinstance(outbound, bool)
+                or (
+                    outbound
+                    and profile not in ISOLATED_PROFILES
+                )
+            ):
+                raise BackendError(
+                    "Invalid outbound network capability."
+                )
+
             return {
                 **app,
                 "runtime_profile": profile,
                 "service_capabilities": tuple(services),
+                "outbound_network": outbound,
                 "name": installed["CFBundleDisplayName"],
                 "version": installed.get(
                     "CFBundleShortVersionString", ""
