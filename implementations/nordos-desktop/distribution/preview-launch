@@ -1,0 +1,63 @@
+#!/usr/bin/python3
+
+import os
+import sys
+from pathlib import Path
+
+library = "/ApplicationSpace/NordOS/System/Libraries"
+
+sys.path.insert(0, library + "/kernel-api")
+sys.path.insert(0, library + "/user-api")
+
+from nord_kernel_api import KernelAPI
+from nord_user_api.runtime import application_data
+
+applications = {
+    "chatgpt": (
+        "/usr/bin/chatgpt",
+        (
+            "--ozone-platform=wayland",
+            "--disable-gpu",
+        ),
+    ),
+    "firefox": (
+        "/usr/bin/firefox-esr",
+        (),
+    ),
+}
+
+if len(sys.argv) != 2 or sys.argv[1] not in applications:
+    raise SystemExit("Unknown preview application.")
+
+if os.geteuid() == 0:
+    raise SystemExit("Applications must not run as root.")
+
+identifier = sys.argv[1]
+executable, arguments = applications[identifier]
+
+os.environ.setdefault(
+    "XDG_RUNTIME_DIR",
+    f"/run/user/{os.getuid()}"
+)
+
+os.environ.setdefault(
+    "WAYLAND_DISPLAY",
+    "cutefish-0"
+)
+
+data = application_data(
+    Path.home(),
+    identifier
+)
+
+result = KernelAPI().execute_linux_runtime(
+    "Debian",
+    executable,
+    data,
+    arguments,
+    graphical=True,
+    outbound=True,
+    nested_userns=True
+)
+
+raise SystemExit(result)

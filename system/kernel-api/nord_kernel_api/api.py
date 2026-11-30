@@ -183,7 +183,7 @@ class KernelAPI:
 
 
     def execute_linux_runtime(
-        self, runtime, executable, data_root, arguments=()
+        self, runtime, executable, data_root, arguments=(), **options
     ):
         """Execute using an independent Linux userspace."""
         executable = Path(executable)
@@ -206,7 +206,7 @@ class KernelAPI:
             raise KernelAPIError("Arguments must be strings.")
 
         return self._adapter.execute_linux_runtime(
-            runtime, executable, data_root, arguments
+            runtime, executable, data_root, arguments, **options
         )
 
     def execute_confined(
@@ -315,4 +315,13 @@ class KernelAPI:
             data_root,
             arguments,
             **options
+        )
+
+
+    def install_preview_system(
+        self, disk, username, hostname, password, progress
+    ):
+        """Install onto an authorized preview test target."""
+        return self._adapter.install_preview_system(
+            disk, username, hostname, password, progress
         )

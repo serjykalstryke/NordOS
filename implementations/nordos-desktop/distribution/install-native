@@ -93,6 +93,7 @@ chroot "$ROOT" apt-get install -y --no-install-recommends \
     firmware-brcm80211 \
     firmware-iwlwifi \
     bubblewrap \
+    iproute2 \
     slirp4netns \
     ca-certificates
 

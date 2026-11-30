@@ -221,12 +221,12 @@ class LinuxKernelAdapter:
 
 
     def execute_linux_runtime(
-        self, runtime, executable, data_root, arguments
+        self, runtime, executable, data_root, arguments, **options
     ):
         from .linux_runtime import execute_linux_runtime
 
         return execute_linux_runtime(
-            runtime, executable, data_root, arguments
+            runtime, executable, data_root, arguments, **options
         )
 
     def execute_confined(
@@ -254,4 +254,14 @@ class LinuxKernelAdapter:
             gpu=gpu,
             services=services,
             outbound=outbound
+        )
+
+
+    def install_preview_system(
+        self, disk, username, hostname, password, progress
+    ):
+        from .linux_installation import install_preview_system
+
+        return install_preview_system(
+            disk, username, hostname, password, progress
         )

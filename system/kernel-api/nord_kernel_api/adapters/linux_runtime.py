@@ -5,6 +5,7 @@ import stat
 import subprocess
 import sys
 
+from contextlib import ExitStack
 from pathlib import Path
 from ..api import KernelAPIError
 
@@ -13,7 +14,10 @@ RUNTIMES = Path("/ApplicationSpace/Linux/System/Runtime")
 SUPPORTED = ("Arch", "Debian")
 
 
-def execute_linux_runtime(runtime, executable, data_root, arguments):
+def execute_linux_runtime(
+    runtime, executable, data_root, arguments,
+    *, graphical=False, outbound=False, nested_userns=False
+):
     if os.geteuid() == 0:
         raise KernelAPIError("Applications must not execute as root.")
 
@@ -77,11 +81,67 @@ def execute_linux_runtime(runtime, executable, data_root, arguments):
         *arguments,
     ]
 
-    return subprocess.run(
-        command,
-        stdin=subprocess.DEVNULL,
-        stdout=sys.stderr,
-        close_fds=True,
-        shell=False,
-        check=False,
-    ).returncode
+    if nested_userns:
+        command.remove("--disable-userns")
+
+        position = command.index("--remount-ro")
+        del command[position:position + 2]
+
+    position = command.index("--chdir")
+
+    command[position:position] = [
+        "--tmpfs", "/dev/shm",
+    ]
+
+    if graphical:
+        from .linux_graphics import graphical_arguments
+
+        position = command.index("--chdir")
+
+        command[position:position] = graphical_arguments() + [
+            "--setenv", "LIBGL_ALWAYS_SOFTWARE", "1",
+        ]
+
+    if graphical and runtime == "Debian":
+        position = command.index("--chdir")
+
+        command[position:position] = [
+            "--setenv", "BROWSER", "/usr/bin/firefox-esr",
+            "--setenv", "MOZ_ENABLE_WAYLAND", "1",
+        ]
+
+    with ExitStack() as stack:
+        if outbound:
+            from .linux_outbound import outbound_network
+
+            enter, resolver = stack.enter_context(
+                outbound_network()
+            )
+
+            command.remove("--unshare-net")
+
+            position = command.index("--unshare-user") + 1
+
+            command[position:position] = [
+                "--uid", str(os.getuid()),
+                "--gid", str(os.getgid()),
+            ]
+
+            position = command.index("--chdir")
+
+            command[position:position] = [
+                "--ro-bind",
+                str(resolver),
+                "/etc/resolv.conf",
+            ]
+
+            command = enter + command
+
+        return subprocess.run(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=sys.stderr,
+            close_fds=True,
+            shell=False,
+            check=False,
+        ).returncode

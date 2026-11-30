@@ -177,9 +177,22 @@ chroot "$ROOT" apt-get install \
     fonts-dejavu-core \
     fonts-noto-color-emoji \
     git \
+    firefox-esr \
+    xdg-utils \
     "/tmp/$PACKAGE"
 
-chroot "$ROOT" dpkg-query -W chatgpt
+install -d -m755 "$ROOT/etc/xdg"
+
+cat > "$ROOT/etc/xdg/mimeapps.list" <<'MIME'
+[Default Applications]
+text/html=firefox-esr.desktop;
+x-scheme-handler/http=firefox-esr.desktop;
+x-scheme-handler/https=firefox-esr.desktop;
+x-scheme-handler/codex=chatgpt.desktop;
+MIME
+
+chroot "$ROOT" test -x /usr/bin/firefox-esr
+chroot "$ROOT" dpkg-query -W chatgpt firefox-esr
 
 AUDIT="$(chroot "$ROOT" dpkg --audit)"
 

@@ -174,4 +174,38 @@ test -s "$ROOT/boot/initrd.img-${KERNEL#vmlinuz-}"
 
 echo "Kernel: $KERNEL"
 
+echo "=== Install preview application launchers ==="
+
+DIST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+install -Dm755     "$DIST/preview-launch"     "$ROOT/ApplicationSpace/NordOS/System/Services/nord-preview-launch"
+
+ln -sfn     /ApplicationSpace/NordOS/System/Services/nord-preview-launch     "$ROOT/usr/local/bin/nord-preview-launch"
+
+install -d -m755 "$ROOT/usr/share/applications"
+
+cat > "$ROOT/usr/share/applications/nord-preview-chatgpt.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=ChatGPT
+Comment=ChatGPT through the NordOS Debian runtime
+Exec=/usr/local/bin/nord-preview-launch chatgpt
+Icon=/ApplicationSpace/Linux/System/Runtime/Debian/usr/lib/chatgpt/resources/icon-chatgpt.png
+Terminal=false
+Categories=Utility;Development;
+DESKTOP
+
+cat > "$ROOT/usr/share/applications/nord-preview-firefox.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=Firefox ESR
+Comment=Temporary NordOS development browser
+Exec=/usr/local/bin/nord-preview-launch firefox
+Icon=web-browser
+Terminal=false
+Categories=Network;WebBrowser;
+DESKTOP
+
+chroot "$ROOT" test -x /usr/local/bin/nord-preview-launch
+
 echo "NORDOS DESKTOP CONFIGURATION COMPLETE"
