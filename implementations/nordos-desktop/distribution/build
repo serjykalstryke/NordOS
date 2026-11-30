@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 022
+
+if [[ "$EUID" -ne 0 || "$#" -ne 4 ]]; then
+    echo "Usage: sudo build WORK_DIRECTORY INPUTS FOUNDATION_SOURCE PERMISSION_STAGE"
+    exit 1
+fi
+
+DIST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORK="$(realpath -m "$1")"
+INPUTS="$(realpath -e "$2")"
+SOURCE="$(realpath -e "$3")"
+STAGE="$(realpath -e "$4")"
+
+ROOT="$WORK/rootfs"
+OUTPUT="$WORK/images"
+
+if [[ "$WORK" == "/" || -e "$WORK" || -L "$WORK" ]]; then
+    echo "Build workspace must be a new directory."
+    exit 1
+fi
+
+if [[ ! -t 0 || ! -t 1 ]]; then
+    echo "Interactive terminal required for developer authentication."
+    exit 1
+fi
+
+echo "=== Validate build infrastructure ==="
+
+for script in \
+    bootstrap \
+    install-native \
+    install-foundation \
+    install-runtimes \
+    configure-desktop \
+    build-image
+do
+    test -x "$DIST/$script"
+    bash -n "$DIST/$script"
+    echo "PASS: $script"
+done
+
+test -f "$INPUTS/inputs.sha256"
+test -d "$SOURCE/kernel-api/nord_kernel_api"
+test -d "$SOURCE/user-api/nord_user_api"
+
+PROMPT="/ApplicationSpace/NordOS/System/Libraries/user-api/bin/nord-user-permission"
+
+test -x "$STAGE$PROMPT"
+
+echo "=== Verify distribution inputs ==="
+
+(
+    cd "$INPUTS"
+    sha256sum -c inputs.sha256
+)
+
+echo "=== Verify available storage ==="
+
+mkdir -p "$(dirname "$WORK")"
+
+AVAILABLE="$(
+    df --output=avail -B1 "$(dirname "$WORK")" |
+        tail -1
+)"
+
+if (( AVAILABLE < 15 * 1024 * 1024 * 1024 )); then
+    echo "At least 15 GiB of available storage is required."
+    exit 1
+fi
+
+mkdir -m700 "$WORK"
+mkdir -m700 "$WORK/manifests" "$OUTPUT"
+
+echo "=== Stage 1/6: Bootstrap NordOS ==="
+
+"$DIST/bootstrap" "$ROOT"
+
+echo "=== Stage 2/6: Install native environment ==="
+
+"$DIST/install-native" "$ROOT" "$INPUTS"
+
+echo "=== Stage 3/6: Install NordOS Foundation ==="
+
+"$DIST/install-foundation" "$ROOT" "$SOURCE" "$STAGE"
+
+echo "=== Stage 4/6: Install compatibility runtimes ==="
+
+"$DIST/install-runtimes" "$ROOT" "$INPUTS"
+
+echo "=== Stage 5/6: Configure desktop ==="
+
+"$DIST/configure-desktop" "$ROOT"
+
+echo "=== Establish developer authentication ==="
+echo "Choose a temporary password for this private development image."
+
+chroot "$ROOT" passwd developer
+
+chroot "$ROOT" passwd -S developer |
+    awk '$2 == "P" {ok=1} END {exit !ok}'
+
+echo "=== Record distribution inventories ==="
+
+RUNTIMES="$ROOT/ApplicationSpace/Linux/System/Runtime"
+
+chroot "$ROOT" dpkg-query -W |
+    LC_ALL=C sort > "$WORK/manifests/native-packages.tsv"
+
+chroot "$RUNTIMES/Arch" pacman -Q |
+    LC_ALL=C sort > "$WORK/manifests/arch-packages.tsv"
+
+chroot "$RUNTIMES/Debian" dpkg-query -W |
+    LC_ALL=C sort > "$WORK/manifests/debian-packages.tsv"
+
+cp "$INPUTS/inputs.sha256" \
+    "$WORK/manifests/build-inputs.sha256"
+
+sha256sum "$STAGE$PROMPT" \
+    > "$WORK/manifests/permission-provider.sha256"
+
+echo "=== Stage 6/6: Build bootable image ==="
+
+"$DIST/build-image" "$ROOT" "$OUTPUT"
+
+echo "=== Verify completed distribution image ==="
+
+(
+    cd "$OUTPUT"
+    sha256sum -c NordOS-0.1.0-Developer-Preview-amd64.iso.sha256
+)
+
+echo
+echo "Root filesystem: $ROOT"
+echo "Images: $OUTPUT"
+echo "Manifests: $WORK/manifests"
+echo "NORDOS END-TO-END DISTRIBUTION BUILD COMPLETE"
