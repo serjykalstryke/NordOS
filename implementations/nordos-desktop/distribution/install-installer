@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+
+set -Eeuo pipefail
+
+if [[ $# -ne 3 || "$(id -u)" -ne 0 ]]; then
+    echo "Usage: install-installer ROOTFS FOUNDATION_SOURCE PACKAGE" >&2
+    exit 2
+fi
+
+ROOT="$(realpath "$1")"
+SOURCE="$(realpath "$2")"
+PACKAGE="$(realpath "$3")"
+
+BASE="/ApplicationSpace/NordOS/System"
+SERVICE="$BASE/Services/nord-installer"
+KERNEL="$BASE/Libraries/kernel-api/nord_kernel_api"
+USER="$BASE/Libraries/user-api/nord_user_api"
+
+# Never operate on the running host filesystem.
+test "$ROOT" != /
+test -d "$ROOT$KERNEL"
+test -d "$ROOT$USER"
+test -d "$ROOT/UserSpace/Home/developer"
+test -f "$PACKAGE"
+
+echo "=== Install native Nord Installer package ==="
+
+install -m644 "$PACKAGE" \
+    "$ROOT/tmp/nord-installer.deb"
+
+chroot "$ROOT" dpkg -i /tmp/nord-installer.deb
+
+rm "$ROOT/tmp/nord-installer.deb"
+
+echo "=== Install system service ==="
+
+install -d -m755 \
+    "$ROOT$SERVICE" \
+    "$ROOT/usr/local/bin"
+
+for file in storage.py install.py launch.py; do
+    install -m644 \
+        "$SOURCE/system/installer/$file" \
+        "$ROOT$SERVICE/$file"
+done
+
+install -m755 \
+    "$SOURCE/system/installer/authorized-install" \
+    "$ROOT$SERVICE/authorized-install"
+
+echo "=== Install updated Kernel API ==="
+
+install -m644 \
+    "$SOURCE/system/kernel-api/nord_kernel_api/api.py" \
+    "$ROOT$KERNEL/api.py"
+
+for file in linux.py linux_installation.py; do
+    install -m644 \
+        "$SOURCE/system/kernel-api/nord_kernel_api/adapters/$file" \
+        "$ROOT$KERNEL/adapters/$file"
+done
+
+echo "=== Install User API installation request ==="
+
+install -m644 \
+    "$SOURCE/system/user-api/nord_user_api/installation.py" \
+    "$ROOT$USER/installation.py"
+
+cat > "$ROOT/usr/local/bin/nord-installation-request" <<'WRAPPER'
+#!/bin/sh
+exec /usr/bin/python3 -I \
+    /ApplicationSpace/NordOS/System/Libraries/user-api/nord_user_api/installation.py \
+    "$@"
+WRAPPER
+
+cat > "$ROOT/usr/local/bin/nord-installer-launch" <<'WRAPPER'
+#!/bin/sh
+exec /usr/bin/python3 -I \
+    /ApplicationSpace/NordOS/System/Services/nord-installer/launch.py \
+    "$@"
+WRAPPER
+
+chmod 755 \
+    "$ROOT/usr/local/bin/nord-installation-request" \
+    "$ROOT/usr/local/bin/nord-installer-launch"
+
+echo "=== Configure live-session authorization ==="
+
+install -d -m755 "$ROOT/etc/sudoers.d"
+
+cat > "$ROOT/etc/sudoers.d/nord-installer-test" <<'SUDOERS'
+Defaults!/ApplicationSpace/NordOS/System/Services/nord-installer/authorized-install !use_pty, !log_input
+
+developer ALL=(root) NOPASSWD: /ApplicationSpace/NordOS/System/Services/nord-installer/authorized-install
+SUDOERS
+
+chmod 0440 "$ROOT/etc/sudoers.d/nord-installer-test"
+
+chroot "$ROOT" visudo -c
+
+echo "=== Verify installation utilities ==="
+
+chroot "$ROOT" /bin/sh -ec '
+    export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+    for tool in \
+        sfdisk \
+        mkfs.vfat \
+        mkfs.ext4 \
+        blkid \
+        udevadm \
+        rsync \
+        mount \
+        umount \
+        unshare \
+        grub-install \
+        update-grub \
+        update-initramfs \
+        systemd-detect-virt \
+        useradd \
+        userdel \
+        chpasswd
+    do
+        command -v "$tool"
+    done
+'
+
+echo "=== Verify native installer linkage ==="
+
+chroot "$ROOT" ldd /usr/bin/nord-installer |
+    tee /dev/stderr |
+    awk '/not found/ {failed=1} END {exit failed}'
+
+echo "NORD INSTALLER ROOTFS INTEGRATION COMPLETE"

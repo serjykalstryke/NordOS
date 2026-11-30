@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+test "$(id -u)" = 0
+
+exec /usr/bin/unshare \
+    --mount \
+    --pid \
+    --fork \
+    --kill-child \
+    --mount-proc \
+    --propagation private \
+    /usr/bin/python3 -I \
+    /ApplicationSpace/NordOS/System/Services/nord-installer/install.py \
+    "$@"
