@@ -1,4 +1,4 @@
-"""Receive large User API requests through sealed memory files."""
+"""Transfer large User API messages through sealed memory files."""
 
 import array
 import fcntl
@@ -9,6 +9,9 @@ import stat
 
 MAX_MESSAGE_BYTES = 65536
 MAX_REQUEST_BYTES = 32 * 1024 * 1024
+MAX_RESPONSE_BYTES = 32 * 1024 * 1024
+
+LARGE_RESPONSE_MARKER = b"NORD-USER-API-RESPONSE-FD/1"
 
 LARGE_REQUEST_MARKER = b"NORD-USER-API-FD/1"
 
@@ -139,3 +142,54 @@ def receive_request(channel):
     finally:
         for fd in descriptors:
             os.close(fd)
+
+
+
+def send_large_response(channel, content):
+    """Send one immutable, size-bounded response."""
+
+    if not MAX_MESSAGE_BYTES < len(content) <= MAX_RESPONSE_BYTES:
+        raise ValueError("Invalid large response size.")
+
+    fd = os.memfd_create(
+        "nord-user-api-response",
+        os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING
+    )
+
+    try:
+        offset = 0
+
+        while offset < len(content):
+            count = os.write(
+                fd,
+                memoryview(content)[offset:]
+            )
+
+            if count <= 0:
+                raise OSError(
+                    "Incomplete large response."
+                )
+
+            offset += count
+
+        fcntl.fcntl(
+            fd,
+            fcntl.F_ADD_SEALS,
+            REQUIRED_SEALS
+        )
+
+        os.lseek(fd, 0, os.SEEK_SET)
+
+        count = channel.sendmsg(
+            [LARGE_RESPONSE_MARKER],
+            [(
+                socket.SOL_SOCKET,
+                socket.SCM_RIGHTS,
+                array.array("i", [fd])
+            )]
+        )
+
+        return count == len(LARGE_RESPONSE_MARKER)
+
+    finally:
+        os.close(fd)

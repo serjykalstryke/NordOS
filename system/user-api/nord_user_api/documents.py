@@ -80,6 +80,92 @@ class Documents:
             "directories": sorted(result)
         }
 
+    def files(self, folder=""):
+        result = []
+
+        with self.directory(folder) as fd:
+            for name in os.listdir(fd):
+                try:
+                    component(name)
+
+                    information = os.stat(
+                        name,
+                        dir_fd=fd,
+                        follow_symlinks=False
+                    )
+
+                    if stat.S_ISREG(information.st_mode):
+                        result.append(name)
+
+                except (ValueError, OSError):
+                    continue
+
+        return {
+            "location": "Documents",
+            "folder": folder,
+            "files": sorted(result)
+        }
+
+    def import_text(self, folder, filename):
+        component(filename)
+
+        limit = 16 * 1024 * 1024
+
+        with self.directory(folder) as directory:
+
+            # Identify the file without opening it
+            # for reading or following a symlink.
+            identity = os.open(
+                filename,
+                os.O_PATH
+                | os.O_NOFOLLOW
+                | os.O_CLOEXEC,
+                dir_fd=directory
+            )
+
+            try:
+                information = os.fstat(identity)
+
+                if not stat.S_ISREG(information.st_mode):
+                    raise ValueError(
+                        "Document is not a regular file."
+                    )
+
+                if information.st_size > limit:
+                    raise ValueError(
+                        "Document exceeds 16 MiB."
+                    )
+
+                # Reopen precisely the validated file,
+                # rather than resolving its name again.
+                source = os.open(
+                    f"/proc/self/fd/{identity}",
+                    os.O_RDONLY
+                    | os.O_NONBLOCK
+                    | os.O_CLOEXEC
+                )
+
+                with os.fdopen(source, "rb") as stream:
+                    data = stream.read(limit + 1)
+
+            finally:
+                os.close(identity)
+
+        if len(data) > limit:
+            raise ValueError(
+                "Document exceeds 16 MiB."
+            )
+
+        text = data.decode("utf-8", errors="strict")
+
+        return {
+            "location": "Documents",
+            "folder": folder,
+            "filename": filename,
+            "bytes_read": len(data),
+            "text": text
+        }
+
     def export_text(self, folder, filename, text):
         component(filename)
 

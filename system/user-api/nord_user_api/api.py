@@ -140,6 +140,8 @@ class UserAPI:
 
         if operation in (
             "documents.folders",
+            "documents.files",
+            "documents.import_text",
             "documents.export_text"
         ):
             permission = PermissionRequest.from_request(request)
@@ -152,6 +154,17 @@ class UserAPI:
             if operation == "documents.folders":
                 return self.documents.folders(
                     permission.folder
+                )
+
+            if operation == "documents.files":
+                return self.documents.files(
+                    permission.folder
+                )
+
+            if operation == "documents.import_text":
+                return self.documents.import_text(
+                    permission.folder,
+                    permission.filename
                 )
 
             return self.documents.export_text(

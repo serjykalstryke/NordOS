@@ -40,7 +40,10 @@ class PermissionRequest:
 
         filename = ""
 
-        if operation == "documents.export_text":
+        if operation in (
+            "documents.export_text",
+            "documents.import_text"
+        ):
             filename = component(request["filename"])
 
         return cls(

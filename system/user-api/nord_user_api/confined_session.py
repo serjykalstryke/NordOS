@@ -10,12 +10,21 @@ from .permissions import PermissionDenied
 
 from .large_requests import (
     MAX_MESSAGE_BYTES,
+    MAX_RESPONSE_BYTES,
     receive_request,
+    send_large_response,
 )
 
 ALLOWED_OPERATIONS = {
     "documents.folders": {
         "version", "operation", "folder"
+    },
+    "documents.files": {
+        "version", "operation", "folder"
+    },
+    "documents.import_text": {
+        "version", "operation", "folder",
+        "filename", "response_transport"
     },
     "documents.export_text": {
         "version", "operation", "folder",
@@ -78,6 +87,17 @@ class SessionBroker:
             if not request.keys() <= allowed:
                 return failure("Unexpected request fields.")
 
+            transport = request.pop(
+                "response_transport", None
+            )
+
+            if transport not in (
+                None, "sealed-memfd-v1"
+            ):
+                return failure(
+                    "Unsupported response transport."
+                )
+
             request["application"] = self._application_id
 
             result = self._user_api.request(request)
@@ -115,16 +135,43 @@ class SessionBroker:
                     max_bytes=limit
                 )
 
-            encoded = json.dumps(response).encode("utf-8")
-
-            if len(encoded) > MAX_MESSAGE_BYTES:
-                encoded = json.dumps(
-                    failure("Response too large.")
-                ).encode("utf-8")
+            encoded = json.dumps(
+                response, ensure_ascii=False
+            ).encode("utf-8", errors="backslashreplace")
 
             try:
+                if len(encoded) > MAX_MESSAGE_BYTES:
+
+                    large_response = False
+
+                    if (
+                        response.get("ok")
+                        and len(encoded) <= MAX_RESPONSE_BYTES
+                    ):
+                        request = json.loads(message)
+
+                        large_response = (
+                            request.get("operation")
+                            == "documents.import_text"
+                            and request.get("response_transport")
+                            == "sealed-memfd-v1"
+                        )
+
+                    if large_response:
+                        if not send_large_response(
+                            channel, encoded
+                        ):
+                            return
+
+                        continue
+
+                    encoded = json.dumps(
+                        failure("Response too large.")
+                    ).encode("utf-8")
+
                 if channel.send(encoded) != len(encoded):
                     return
+
             except OSError:
                 return
 

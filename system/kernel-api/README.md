@@ -359,6 +359,39 @@ The live integration test exercises registered application
 launch, session-bound document authorization, persistent
 private data and hardware-accelerated native presentation.
 
+## Authorized document imports
+
+The private User API session supports authorized file
+enumeration and UTF-8 document imports.
+
+documents.files returns regular filenames in an authorized
+Documents folder. documents.import_text requires permission
+for the requested folder and filename.
+
+Imports are limited to 16 MiB of UTF-8 document data.
+Symlinks, traversal and nonregular files are rejected.
+The original document is not modified.
+
+For large imports, clients may request:
+
+    "response_transport": "sealed-memfd-v1"
+
+Responses up to 64 KiB use ordinary JSON packets.
+Larger negotiated responses use an immutable memory file
+transferred with SCM_RIGHTS and the packet marker:
+
+    NORD-USER-API-RESPONSE-FD/1
+
+The serialized response limit is 32 MiB. Responses that
+exceed this limit or require an unnegotiated transport
+return a bounded error.
+
+This grants access to document contents, not the original
+filesystem path or continuing access to the document.
+
+Native SDK response decoding and the production permission
+dialog are validated separately.
+
 ## Trusted application registration
 
 Native application references in User Space must match the
