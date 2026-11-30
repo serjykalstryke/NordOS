@@ -127,6 +127,30 @@ access, GPU access and network permissions remain pending.
 
 The existing Nord Write launch path is unchanged.
 
+## Confined application communication
+
+A trusted launcher can establish a private connected socket
+for a confined application.
+
+The User API session broker binds requests to the application
+identity selected by the launcher. Applications cannot replace
+that identity through request fields.
+
+The initial broker permits document directory discovery and
+text exports. Both remain subject to User API authorization.
+
+Messages and responses are bounded to 64 KiB. Other operations
+are denied.
+
+The broker has no public listening socket and runs without
+additional operating-system privileges.
+
+This prototype authenticates possession of a session channel,
+not arbitrary host processes or individual executable files.
+
+Production launcher integration and native application clients
+remain pending.
+
 ## Trusted application registration
 
 Native application references in User Space must match the

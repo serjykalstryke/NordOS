@@ -186,7 +186,9 @@ class KernelAPI:
         application_root,
         executable,
         data_root,
-        arguments=()
+        arguments=(),
+        *,
+        request_channel=None
     ):
         """Execute an application in an isolated runtime.
 
@@ -228,6 +230,15 @@ class KernelAPI:
         if not all(isinstance(arg, str) for arg in arguments):
             raise KernelAPIError(
                 "Process arguments must be strings."
+            )
+
+        if request_channel is not None:
+            return self._adapter.execute_confined(
+                application_root,
+                executable,
+                data_root,
+                arguments,
+                request_channel=request_channel
             )
 
         return self._adapter.execute_confined(

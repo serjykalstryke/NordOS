@@ -13,7 +13,9 @@ def execute_confined(
     application_root,
     executable,
     data_root,
-    arguments
+    arguments,
+    *,
+    request_channel=None
 ):
     if os.geteuid() == 0:
         raise KernelAPIError(
@@ -108,7 +110,11 @@ def execute_confined(
     try:
         result = subprocess.run(
             command,
-            stdin=subprocess.DEVNULL,
+            stdin=(
+                request_channel
+                if request_channel is not None
+                else subprocess.DEVNULL
+            ),
             stdout=sys.stderr,
             close_fds=True,
             env={
