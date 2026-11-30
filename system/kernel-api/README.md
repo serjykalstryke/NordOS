@@ -418,7 +418,24 @@ This capability grants service connectivity, not network
 configuration, host network namespace access or general
 Internet access. It does not replace service authentication.
 
-Application-level authorization, NordCloud client integration
+Installed isolated application manifests may declare
+NordOSServiceCapabilities as an array of named services.
+
+Only declarations from verified installed manifests are
+authoritative. User Space references cannot add capabilities.
+
+Each declared service requires authorization for the
+verified application identity at launch. Only an explicit
+True decision grants connectivity.
+
+Denied service access preserves isolated offline execution.
+Applications cannot grant themselves service access through
+the private User API session.
+
+Grants are scoped to the current execution and are not
+persisted automatically.
+
+The production permission dialog, NordCloud client integration
 and distribution packaging are separate integration steps.
 
 ## Trusted application registration

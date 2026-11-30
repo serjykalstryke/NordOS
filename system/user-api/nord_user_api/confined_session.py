@@ -186,7 +186,8 @@ def run_confined_session(
     arguments=(),
     *,
     graphical=False,
-    gpu=False
+    gpu=False,
+    services=()
 ):
     """Run an isolated application with a private API channel.
 
@@ -217,6 +218,9 @@ def run_confined_session(
 
             if gpu:
                 capabilities["gpu"] = True
+
+            if services:
+                capabilities["services"] = services
 
             return kernel_api.execute_confined(
                 application_root,

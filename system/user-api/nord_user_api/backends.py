@@ -143,9 +143,31 @@ class NordOSBackend(ApplicationBackend):
                     "Unsupported application runtime profile."
                 )
 
+            services = installed.get(
+                "NordOSServiceCapabilities", []
+            )
+
+            if (
+                not isinstance(services, list)
+                or not all(
+                    isinstance(service, str)
+                    and service == "nordcloud"
+                    for service in services
+                )
+                or len(set(services)) != len(services)
+                or (
+                    services
+                    and profile not in ISOLATED_PROFILES
+                )
+            ):
+                raise BackendError(
+                    "Invalid application service capabilities."
+                )
+
             return {
                 **app,
                 "runtime_profile": profile,
+                "service_capabilities": tuple(services),
                 "name": installed["CFBundleDisplayName"],
                 "version": installed.get(
                     "CFBundleShortVersionString", ""

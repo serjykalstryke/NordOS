@@ -588,5 +588,323 @@ os.execv(program, [program])
         )
 
 
+    def test_service_declaration_is_authoritative(self):
+        for installed, reference in (
+            ([], ["nordcloud"]),
+            (["nordcloud"], []),
+        ):
+            with self.subTest(
+                installed=installed,
+                reference=reference
+            ):
+                self.write_manifest(
+                    NordOSServiceCapabilities=installed
+                )
+
+                self.reference.write_bytes(
+                    plistlib.dumps({
+                        **self.identity,
+                        "NordOSServiceCapabilities":
+                            reference,
+                    })
+                )
+
+                app = self.api.information(
+                    "test.runtime"
+                )
+
+                self.assertEqual(
+                    app["service_capabilities"],
+                    tuple(installed)
+                )
+
+    def test_invalid_service_declarations(self):
+        for declaration in (
+            "nordcloud",
+            True,
+            ["unknown"],
+            ["nordcloud", "nordcloud"],
+            ["127.0.0.1:8787"],
+            [123],
+            [{}],
+        ):
+            with self.subTest(
+                declaration=declaration
+            ):
+                self.write_manifest(
+                    NordOSServiceCapabilities=declaration
+                )
+
+                self.assertEqual(
+                    self.api.applications(), {}
+                )
+
+        self.authorizer.assert_not_called()
+
+    def test_legacy_service_declaration_rejected(self):
+        self.write_manifest(
+            NordOSRuntimeProfile="legacy",
+            NordOSServiceCapabilities=["nordcloud"]
+        )
+
+        self.assertEqual(
+            self.api.applications(), {}
+        )
+
+    def test_undeclared_services_never_granted(self):
+        kernel = Mock()
+        kernel.architecture.return_value = "amd64"
+        kernel.execute_confined.return_value = 0
+
+        self.reference.write_bytes(
+            plistlib.dumps({
+                **self.identity,
+                "NordOSServiceCapabilities":
+                    ["nordcloud"],
+            })
+        )
+
+        with patch.object(
+            self.backend, "kernel_api", kernel
+        ):
+            result = self.api.launch("test.runtime")
+
+        self.assertEqual(result["exit_code"], 0)
+
+        self.assertNotIn(
+            "services",
+            kernel.execute_confined.call_args.kwargs
+        )
+
+        self.authorizer.assert_not_called()
+        kernel.execute.assert_not_called()
+
+    def test_authorized_service_grant(self):
+        self.write_manifest(
+            NordOSServiceCapabilities=["nordcloud"]
+        )
+
+        kernel = Mock()
+        kernel.architecture.return_value = "amd64"
+        kernel.execute_confined.return_value = 0
+
+        with patch.object(
+            self.backend, "kernel_api", kernel
+        ):
+            result = self.api.launch("test.runtime")
+
+        self.assertEqual(result["exit_code"], 0)
+
+        self.assertEqual(
+            kernel.execute_confined.call_args.kwargs[
+                "services"
+            ],
+            ("nordcloud",)
+        )
+
+        self.authorizer.assert_called_once()
+
+        permission = self.authorizer.call_args.args[0]
+
+        self.assertEqual(
+            permission.application, "test.runtime"
+        )
+
+        self.assertEqual(
+            permission.operation, "network.service"
+        )
+
+        self.assertEqual(
+            permission.location, "NordCloud"
+        )
+
+        kernel.execute.assert_not_called()
+
+    def test_denied_service_launches_offline(self):
+        self.write_manifest(
+            NordOSServiceCapabilities=["nordcloud"]
+        )
+
+        kernel = Mock()
+        kernel.architecture.return_value = "amd64"
+        kernel.execute_confined.return_value = 0
+
+        for decision in (False, None, 1):
+            with self.subTest(decision=decision):
+                self.authorizer.return_value = decision
+                kernel.reset_mock()
+
+                with patch.object(
+                    self.backend, "kernel_api", kernel
+                ):
+                    result = self.api.launch(
+                        "test.runtime"
+                    )
+
+                self.assertEqual(
+                    result["exit_code"], 0
+                )
+
+                kernel.execute_confined.assert_called_once()
+
+                self.assertNotIn(
+                    "services",
+                    kernel.execute_confined.call_args.kwargs
+                )
+
+                kernel.execute.assert_not_called()
+
+    @unittest.skipUnless(
+        os.environ.get("NORD_TEST_CONFINEMENT") == "1",
+        "Live namespace validation not requested"
+    )
+    def test_live_registered_service_authorization(self):
+        import socketserver
+        import threading
+
+        from nord_kernel_api.adapters import linux_services
+
+        class EchoService(
+            socketserver.StreamRequestHandler
+        ):
+            def handle(self):
+                self.request.settimeout(3)
+
+                if self.rfile.read(5) == b"probe":
+                    self.wfile.write(b"NordCloud")
+                    self.wfile.flush()
+
+        self.write_manifest(
+            NordOSServiceCapabilities=["nordcloud"]
+        )
+
+        self.launcher.write_text("""#!/usr/bin/python3
+import os
+import json
+import socket
+from pathlib import Path
+
+assert not Path("/UserSpace").exists()
+assert not Path("/ApplicationSpace").exists()
+assert not Path("/KernelSpace").exists()
+assert not Path("/run/dbus").exists()
+
+# Applications cannot grant themselves services
+# through the existing private User API channel.
+
+channel = socket.socket(fileno=os.dup(0))
+channel.settimeout(5)
+
+channel.send(json.dumps({
+    "version": 1,
+    "operation": "network.service",
+    "service": "nordcloud"
+}).encode())
+
+assert not json.loads(channel.recv(65536))["ok"]
+
+channel.close()
+
+endpoint = os.environ.get(
+    "NORD_SERVICE_NORDCLOUD_SOCKET"
+)
+
+if endpoint is None:
+    assert not Path("/run/nord-services").exists()
+    Path("/data/network-state").write_text("offline")
+else:
+    assert endpoint == "/run/nord-services/nordcloud.sock"
+
+    with socket.socket(
+        socket.AF_UNIX, socket.SOCK_STREAM
+    ) as connection:
+        connection.settimeout(5)
+        connection.connect(endpoint)
+        connection.sendall(b"probe")
+        connection.shutdown(socket.SHUT_WR)
+
+        response = bytearray()
+
+        while True:
+            chunk = connection.recv(4096)
+            if not chunk:
+                break
+            response.extend(chunk)
+
+        assert response == b"NordCloud"
+
+    Path("/data/network-state").write_text("authorized")
+""")
+
+        self.launcher.chmod(0o755)
+
+        data = application_data(
+            self.home, "test.runtime"
+        )
+
+        with socketserver.TCPServer(
+            ("127.0.0.1", 0),
+            EchoService
+        ) as server:
+
+            worker = threading.Thread(
+                target=server.serve_forever,
+                kwargs={"poll_interval": 0.1}
+            )
+
+            worker.start()
+
+            try:
+                with patch.dict(
+                    linux_services.SERVICE_ENDPOINTS,
+                    {"nordcloud": server.server_address}
+                ):
+                    for decision, expected in (
+                        (False, "offline"),
+                        (True, "authorized"),
+                    ):
+                        self.authorizer.return_value = (
+                            decision
+                        )
+
+                        result = self.api.launch(
+                            "test.runtime"
+                        )
+
+                        self.assertEqual(
+                            result["exit_code"], 0
+                        )
+
+                        self.assertEqual(
+                            (
+                                data / "network-state"
+                            ).read_text(),
+                            expected
+                        )
+
+            finally:
+                server.shutdown()
+                worker.join()
+
+        self.assertEqual(
+            self.authorizer.call_count, 2
+        )
+
+        for call in self.authorizer.call_args_list:
+            self.assertEqual(
+                call.args[0].application,
+                "test.runtime"
+            )
+
+            self.assertEqual(
+                call.args[0].operation,
+                "network.service"
+            )
+
+        print(
+            "Registered service authorization validated."
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .backends import BackendError, ISOLATED_PROFILES
 from .confined_session import run_confined_session
+from .permissions import PermissionRequest
 
 
 def private_directory(path):
@@ -41,6 +42,31 @@ def application_data(home, application_id):
     return private_directory(
         root / identifier
     )
+
+
+def authorized_services(user_api, app):
+    """Resolve optional service grants for this launch."""
+
+    granted = []
+
+    for service in app.get("service_capabilities", ()):
+        if service != "nordcloud":
+            raise BackendError(
+                "Unsupported application service."
+            )
+
+        permission = PermissionRequest(
+            application=app["id"],
+            operation="network.service",
+            location="NordCloud",
+            folder="",
+            filename=""
+        )
+
+        if user_api.authorizer(permission) is True:
+            granted.append(service)
+
+    return tuple(granted)
 
 
 def launch_isolated(
@@ -86,6 +112,7 @@ def launch_isolated(
     )
 
     graphical = profile == "isolated-graphical-v1"
+    services = authorized_services(user_api, app)
 
     exit_code = run_confined_session(
         user_api,
@@ -96,7 +123,8 @@ def launch_isolated(
         data,
         arguments,
         graphical=graphical,
-        gpu=graphical
+        gpu=graphical,
+        services=services
     )
 
     return {
