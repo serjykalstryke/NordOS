@@ -5,7 +5,7 @@ import stat
 import subprocess
 import sys
 
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 from ..api import KernelAPIError
 
@@ -19,7 +19,8 @@ def execute_confined(
     request_channel=None,
     graphical=False,
     gpu=False,
-    services=()
+    services=(),
+    outbound=False
 ):
     if os.geteuid() == 0:
         raise KernelAPIError(
@@ -153,7 +154,7 @@ def execute_confined(
         else:
             scope = nullcontext({})
 
-        with scope as endpoints:
+        with scope as endpoints, ExitStack() as stack:
             if endpoints:
                 position = command.index(
                     "--remount-ro",
@@ -162,6 +163,20 @@ def execute_confined(
 
                 command[position:position] = (
                     service_arguments(endpoints)
+                )
+
+            if outbound:
+                from .linux_outbound import (
+                    outbound_command,
+                    outbound_network,
+                )
+
+                network = stack.enter_context(
+                    outbound_network()
+                )
+
+                command = outbound_command(
+                    command, network
                 )
 
             result = subprocess.run(

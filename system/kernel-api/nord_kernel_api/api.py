@@ -191,7 +191,8 @@ class KernelAPI:
         request_channel=None,
         graphical=False,
         gpu=False,
-        services=()
+        services=(),
+        outbound=False
     ):
         """Execute an application in an isolated runtime.
 
@@ -258,7 +259,15 @@ class KernelAPI:
                 "Unsupported runtime service capability."
             )
 
+        if not isinstance(outbound, bool):
+            raise KernelAPIError(
+                "Outbound network access must be a boolean."
+            )
+
         options = {}
+
+        if outbound:
+            options["outbound"] = True
 
         if services:
             options["services"] = tuple(services)

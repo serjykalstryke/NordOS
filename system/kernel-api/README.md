@@ -438,6 +438,38 @@ persisted automatically.
 The production permission dialog, NordCloud client integration
 and distribution packaging are separate integration steps.
 
+## General outbound network connectivity
+
+The Kernel API supports an optional outbound boolean
+capability for confined runtime execution.
+
+Outbound access is disabled by default and independent
+of named service connectivity.
+
+The Linux adapter creates a dedicated root-mapped user
+and network namespace, configures it with slirp4netns,
+and starts Bubblewrap only after the TAP device is ready.
+
+The application runs with its original non-root identity,
+zero effective capabilities and existing filesystem and
+process isolation restrictions.
+
+The network helper uses its sandbox and seccomp options.
+Host loopback forwarding is disabled. DNS configuration
+and certificate trust data are mounted read-only.
+
+Initialization failure never permits unrestricted execution.
+
+Network helpers are scoped to application execution and
+are cleaned up when execution ends.
+
+This is general outbound connectivity, potentially including
+LAN destinations. It does not guarantee Internet-only
+destination filtering or eliminate all network risks.
+
+Application-level authorization is implemented separately
+from this trusted Kernel API capability.
+
 ## Trusted application registration
 
 Native application references in User Space must match the
