@@ -156,10 +156,10 @@ def select_render_node():
     )
 
 
-def gpu_arguments():
+def gpu_arguments(*, discovery=False):
     device = select_render_node()
 
-    return [
+    arguments = [
         "--dir", "/dev/dri",
 
         "--dev-bind",
@@ -170,3 +170,194 @@ def gpu_arguments():
         "NORD_GPU_RENDER_NODE",
         str(device),
     ]
+
+    if discovery:
+        arguments += gpu_discovery_arguments(device)
+
+        if Path("/etc/fonts").is_dir():
+            arguments += [
+                "--ro-bind",
+                "/etc/fonts",
+                "/etc/fonts",
+            ]
+
+    return arguments
+
+
+
+def gpu_discovery_arguments(render):
+    """Expose device identity, not display control."""
+
+    try:
+        render_node = (
+            Path("/sys/class/drm") / render.name
+        ).resolve(strict=True)
+
+        gpu = (
+            render_node / "device"
+        ).resolve(strict=True)
+
+        if not gpu.is_relative_to("/sys/devices"):
+            raise KernelAPIError(
+                "Invalid GPU metadata location."
+            )
+
+        if (
+            (gpu / "subsystem").resolve(strict=True)
+            != Path("/sys/bus/pci")
+        ):
+            raise KernelAPIError(
+                "Unsupported GPU discovery bus."
+            )
+
+        primary_nodes = [
+            path
+            for path in (gpu / "drm").iterdir()
+            if re.fullmatch(r"card[0-9]+", path.name)
+        ]
+
+        if len(primary_nodes) != 1:
+            raise KernelAPIError(
+                "Cannot identify primary GPU node."
+            )
+
+        primary_node = primary_nodes[0]
+
+        primary = (
+            Path("/dev/dri") / primary_node.name
+        )
+
+        information = primary.lstat()
+
+        if (
+            not stat.S_ISCHR(information.st_mode)
+            or os.major(information.st_rdev) != 226
+            or not 0 <= os.minor(
+                information.st_rdev
+            ) < 64
+            or primary.name !=
+                f"card{os.minor(information.st_rdev)}"
+        ):
+            raise KernelAPIError(
+                "Invalid primary GPU identity."
+            )
+
+        if (
+            (primary_node / "device").resolve(strict=True)
+            != gpu
+        ):
+            raise KernelAPIError(
+                "GPU identity mismatch."
+            )
+
+        arguments = [
+            # Read-only and nodev: identity only.
+            "--ro-bind",
+            str(primary),
+            str(primary),
+        ]
+
+        directories = {
+            gpu,
+            primary_node,
+            render_node,
+            Path("/sys/class/drm"),
+            Path("/sys/dev/char"),
+            Path("/sys/bus/pci"),
+            Path("/sys/bus/pci/devices"),
+        }
+
+        files = set()
+        links = {}
+
+        for attribute in (
+            "uevent",
+            "vendor",
+            "device",
+            "subsystem_vendor",
+            "subsystem_device",
+            "revision",
+            "class",
+        ):
+            path = gpu / attribute
+
+            if path.is_file():
+                files.add(path)
+
+        for name in ("driver", "subsystem"):
+            target = (
+                gpu / name
+            ).resolve(strict=True)
+
+            if not target.is_relative_to("/sys"):
+                raise KernelAPIError(
+                    "Invalid GPU metadata link."
+                )
+
+            directories.add(target)
+            links[gpu / name] = target
+
+        for node, device in (
+            (primary_node, primary),
+            (render_node, render),
+        ):
+            for name in ("dev", "uevent"):
+                path = node / name
+
+                if path.is_file():
+                    files.add(path)
+
+            number = device.stat().st_rdev
+
+            identity = (
+                f"{os.major(number)}:"
+                f"{os.minor(number)}"
+            )
+
+            links[node / "device"] = gpu
+
+            links[node / "subsystem"] = Path(
+                "/sys/class/drm"
+            )
+
+            links[
+                Path("/sys/dev/char") / identity
+            ] = node
+
+            links[
+                Path("/sys/class/drm") / node.name
+            ] = node
+
+        links[
+            Path("/sys/bus/pci/devices") / gpu.name
+        ] = gpu
+
+        for directory in sorted(
+            directories,
+            key=lambda p: (len(p.parts), str(p))
+        ):
+            arguments += [
+                "--dir",
+                str(directory),
+            ]
+
+        for path in sorted(files):
+            arguments += [
+                "--ro-bind",
+                str(path),
+                str(path),
+            ]
+
+        for link, target in sorted(links.items()):
+            arguments += [
+                "--symlink",
+                str(target),
+                str(link),
+            ]
+
+        return arguments
+
+    except OSError as error:
+        raise KernelAPIError(
+            "GPU discovery metadata unavailable."
+        ) from error

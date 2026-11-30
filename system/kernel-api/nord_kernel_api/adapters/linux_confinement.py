@@ -117,7 +117,9 @@ def execute_confined(
             command.index("--bind")
         )
 
-        command[position:position] = gpu_arguments()
+        command[position:position] = gpu_arguments(
+            discovery=graphical
+        )
 
     if graphical:
         from .linux_graphics import graphical_arguments

@@ -275,8 +275,17 @@ The Linux adapter validates a DRM render character device,
 checks ordinary user permissions and exposes only the
 selected device within the confined runtime.
 
-Primary DRM display-control devices, input devices and
-unrelated hardware remain unexposed by this capability.
+GPU-only workloads receive the selected render node.
+
+Graphical GPU workloads additionally receive the associated
+primary DRM device identity through a read-only nodev
+mount. The primary device cannot be opened for hardware
+operations.
+
+Only selected PCI GPU discovery metadata is exposed.
+The complete host sysfs tree is not mounted.
+
+Input devices and unrelated hardware remain unexposed.
 
 The host runtime may select a specific render device using
 NORD_RENDER_NODE. Otherwise the first accessible render
@@ -292,6 +301,37 @@ its kernel driver through libdrm.
 EGL, OpenGL and Skia rendering validation is separate.
 This capability is not yet enabled in registered
 application execution profiles.
+
+## GPU discovery and display-control isolation
+
+The Linux graphics adapter separates device discovery
+from device access. Mesa and libdrm can identify the
+compositor GPU while primary DRM device access remains
+prohibited by the kernel's nodev mount enforcement.
+
+Graphical regression tests verify the primary mount flags,
+denied device opens, limited sysfs visibility and actual
+hardware-accelerated frame presentation.
+
+## Native graphical runtime validation
+
+The native graphical integration probe builds against
+the actual Nord Toolkit UI and base libraries.
+
+It runs a native Wayland window inside the confined
+runtime with graphical and GPU capabilities enabled.
+
+Validation requires rendered and presented frames,
+a current EGL context, a non-software OpenGL renderer
+and an open descriptor for the selected DRM render
+device.
+
+Run the test from an active Wayland session:
+
+    bash system/kernel-api/tests/run-native-graphics-probe
+
+No production application profile is modified by
+this integration test.
 
 ## Trusted application registration
 

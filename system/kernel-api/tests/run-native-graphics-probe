@@ -1,0 +1,89 @@
+#!/bin/bash
+set -euo pipefail
+
+FOUNDATION="$(cd "$(dirname "$0")/../../.." && pwd)"
+TOOLKIT="${1:-$HOME/Development/NordToolkit}"
+BUILD="${2:-$TOOLKIT/build}"
+
+cd "$FOUNDATION"
+
+if [[ -z "${XDG_RUNTIME_DIR:-}" ]] ||
+   [[ -z "${WAYLAND_DISPLAY:-}" ]] ||
+   [[ ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]]
+then
+    echo "An active Wayland session is required."
+    exit 1
+fi
+
+echo "=== Build native graphical SDK ==="
+
+cmake --build "$BUILD" \
+    --target nord-toolkit \
+    --parallel 3
+
+UI_LIBRARY="$(find "$BUILD" \
+    -name libnord-toolkit.so \
+    -print -quit)"
+
+BASE_LIBRARY="$(find "$BUILD" \
+    -name libnord-toolkit-base.so \
+    -print -quit)"
+
+if [[ -z "$UI_LIBRARY" || -z "$BASE_LIBRARY" ]]; then
+    echo "Required Toolkit libraries not found."
+    exit 1
+fi
+
+UI_LIBRARY="$(realpath -e "$UI_LIBRARY")"
+BASE_LIBRARY="$(realpath -e "$BASE_LIBRARY")"
+
+TEMP="$(mktemp -d /tmp/nord-graphics-probe.XXXXXX)"
+
+trap 'rm -rf -- "$TEMP"' EXIT
+
+mkdir -m 700 "$TEMP/payload"
+
+cp "$UI_LIBRARY" \
+    "$TEMP/payload/libnord-toolkit.so.1"
+
+cp "$BASE_LIBRARY" \
+    "$TEMP/payload/libnord-toolkit-base.so.1"
+
+echo
+echo "=== Compile native graphics application ==="
+
+g++ -std=c++20 \
+    -I "$TOOLKIT/src" \
+    system/kernel-api/tests/native_graphics_probe.cpp \
+    "$UI_LIBRARY" \
+    "$BASE_LIBRARY" \
+    $(pkg-config --cflags --libs egl glesv2) \
+    -Wl,-rpath,'$ORIGIN' \
+    -pthread \
+    -o "$TEMP/payload/launch"
+
+echo
+echo "=== Graphics application dependencies ==="
+
+ldd "$TEMP/payload/launch"
+
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$PWD/system/kernel-api:$PWD/system/user-api"
+
+export NORD_TEST_CONFINEMENT=1
+export NORD_TEST_WAYLAND=1
+export NORD_TEST_GPU=1
+export NORD_NATIVE_GRAPHICS_PAYLOAD="$TEMP/payload"
+
+echo
+echo "=== Confined native graphics validation ==="
+
+python3 -m unittest discover \
+    -s system/kernel-api/tests \
+    -p test_gpu_confinement.py -v
+
+echo
+echo "=== Full architectural regression suite ==="
+
+bash system/kernel-api/tests/run-native-sdk-probe \
+    "$TOOLKIT" "$BUILD"

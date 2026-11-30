@@ -235,5 +235,98 @@ class GPUConfinementTest(unittest.TestCase):
         self.assertEqual(result, 0)
 
 
+    @unittest.skipUnless(
+        os.environ.get("NORD_TEST_GPU") == "1"
+        and os.environ.get("NORD_TEST_WAYLAND") == "1"
+        and os.environ.get("NORD_NATIVE_GRAPHICS_PAYLOAD"),
+        "Native graphics integration probe not supplied"
+    )
+    def test_live_native_accelerated_rendering(self):
+        import shutil
+
+        payload = Path(
+            os.environ["NORD_NATIVE_GRAPHICS_PAYLOAD"]
+        )
+
+        for filename in (
+            "launch",
+            "libnord-toolkit.so.1",
+            "libnord-toolkit-base.so.1",
+        ):
+            shutil.copy2(
+                payload / filename,
+                self.application / filename
+            )
+
+        self.program.rename(
+            self.application / "graphics"
+        )
+
+        self.program.write_text("""#!/usr/bin/python3
+import errno
+import os
+import stat
+
+from pathlib import Path
+
+render = Path(os.environ["NORD_GPU_RENDER_NODE"])
+
+devices = list(render.parent.iterdir())
+
+primary_nodes = [
+    path for path in devices
+    if path.name.startswith("card")
+]
+
+assert len(primary_nodes) == 1
+assert len(devices) == 2
+
+primary = primary_nodes[0]
+
+assert stat.S_ISCHR(primary.stat().st_mode)
+
+flags = os.statvfs(primary).f_flag
+
+assert flags & os.ST_NODEV
+assert flags & os.ST_RDONLY
+
+for mode in (os.O_RDONLY, os.O_RDWR):
+    try:
+        fd = os.open(primary, mode | os.O_CLOEXEC)
+    except OSError as error:
+        assert error.errno in (
+            errno.EACCES, errno.EPERM
+        )
+    else:
+        os.close(fd)
+        raise RuntimeError("Primary DRM access granted")
+
+assert not Path("/sys/firmware").exists()
+assert not Path("/sys/kernel").exists()
+assert not Path("/sys/class/net").exists()
+assert not Path("/sys/block").exists()
+
+assert sorted(
+    p.name for p in Path("/sys/class/drm").iterdir()
+) == sorted([primary.name, render.name])
+
+print("Restricted GPU identity validated.", flush=True)
+
+os.execv("/app/graphics", ["/app/graphics"])
+""")
+
+        self.program.chmod(0o755)
+
+        result = KernelAPI().execute_confined(
+            self.application,
+            "launch",
+            self.data,
+            graphical=True,
+            gpu=True
+        )
+
+        self.assertEqual(result, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
