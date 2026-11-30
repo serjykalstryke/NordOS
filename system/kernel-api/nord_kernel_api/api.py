@@ -115,3 +115,35 @@ class KernelAPI:
         """
 
         return self._adapter.network_service()
+
+    def uefi_booted(self):
+        """Return whether the system booted using UEFI."""
+
+        return self._adapter.uefi_booted()
+
+    def boot_option(self, name):
+        """Read a named boot configuration option."""
+
+        if (
+            not isinstance(name, str)
+            or not name
+            or "=" in name
+            or any(char.isspace() for char in name)
+        ):
+            raise KernelAPIError(
+                "Invalid boot option name."
+            )
+
+        return self._adapter.boot_option(name)
+
+    def is_mountpoint(self, path):
+        """Determine whether a filesystem is mounted here."""
+
+        path = Path(path)
+
+        if not path.is_absolute():
+            raise KernelAPIError(
+                "An absolute filesystem path is required."
+            )
+
+        return self._adapter.is_mountpoint(path)

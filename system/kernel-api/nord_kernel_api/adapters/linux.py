@@ -137,3 +137,21 @@ class LinuxKernelAdapter:
         from .linux_network import NetworkService
 
         return NetworkService()
+
+    def uefi_booted(self):
+        return Path("/sys/firmware/efi").is_dir()
+
+    def boot_option(self, name):
+        for option in Path(
+            "/proc/cmdline"
+        ).read_text().split():
+
+            key, _, value = option.partition("=")
+
+            if key == name:
+                return value
+
+        return None
+
+    def is_mountpoint(self, path):
+        return path.is_mount()
