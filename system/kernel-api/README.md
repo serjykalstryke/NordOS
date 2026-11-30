@@ -90,8 +90,20 @@ mechanisms remain authoritative.
 The Python interfaces currently execute within the caller's
 existing privileges.
 
-Full architectural isolation, runtime confinement and
-capability enforcement require further implementation.
+The distribution enforces root ownership of Application
+Space and denies ordinary users access to the KernelSpace
+directory.
+
+Individual User Space home directories are private to their
+owners.
+
+Distribution construction verifies these permissions using
+an unprivileged account and rejects writable system payloads.
+
+These filesystem protections do not yet confine applications
+within an isolated runtime. Direct system calls, device
+access and application access to user-owned content require
+additional enforcement.
 
 Privileged destructive storage operations remain under
 the authority of the installation service.

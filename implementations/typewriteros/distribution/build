@@ -199,6 +199,9 @@ printf 'nord-write\n' > "$root/etc/typewriter/writing-app"
 
 install -Dm755 system/services/power "$root/ApplicationSpace/NordOS/System/Services/typewriter-power"
 ln -sfn /ApplicationSpace/NordOS/System/Services/typewriter-power "$root/usr/local/bin/typewriter-power"
+# Enforce the three architectural spaces.
+bash distribution/enforce-space-permissions "$root"
+
 chroot "$root" visudo -c
 chroot "$root" systemctl enable cutefish-dm.service NetworkManager.service
 chroot "$root" systemctl set-default graphical.target

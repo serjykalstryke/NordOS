@@ -1,0 +1,82 @@
+#!/bin/bash
+set -Eeuo pipefail
+
+root="$(realpath -e -- "${1:?Missing image root}")"
+
+if [[ "$root" == "/" ]]; then
+    echo "Refusing to modify the host filesystem." >&2
+    exit 1
+fi
+
+# Operate exclusively on the staged distribution.
+
+for directory in         UserSpace         UserSpace/Home         ApplicationSpace         ApplicationSpace/NordOS         ApplicationSpace/Linux         KernelSpace
+do
+    path="$root/$directory"
+
+    if [[ ! -d "$path" || -L "$path" ]]; then
+        echo "Invalid architectural directory: $path" >&2
+        exit 1
+    fi
+done
+
+for directory in         UserSpace         UserSpace/Home         ApplicationSpace         ApplicationSpace/NordOS         ApplicationSpace/Linux
+do
+    chown root:root "$root/$directory"
+    chmod 0755 "$root/$directory"
+done
+
+chown root:root "$root/KernelSpace"
+chmod 0700 "$root/KernelSpace"
+
+home="$root/UserSpace/Home/writer"
+
+test -d "$home"
+test ! -L "$home"
+
+chmod 0700 "$home"
+
+# Reject application runtime payloads with unsafe
+# ownership or write permissions.
+
+unsafe="$(find "$root/ApplicationSpace" -xdev         \( ! -uid 0 -o         \( ! -type l -a -perm /022 \) \)         -print -quit)"
+
+if [[ -n "$unsafe" ]]; then
+    echo "Unprotected application payload: $unsafe" >&2
+    exit 1
+fi
+
+# Validate permissions using the ordinary writer account,
+# not the privileged distribution builder.
+
+chroot "$root" /usr/sbin/runuser -u writer --         /bin/sh -eu -c '
+        home=/UserSpace/Home/writer
+
+        test -w "$home"
+        test -w "$home/Documents"
+
+        test ! -r /KernelSpace
+        test ! -w /KernelSpace
+        test ! -x /KernelSpace
+
+        test ! -w /UserSpace
+        test ! -w /UserSpace/Home
+        test ! -w /ApplicationSpace
+        test ! -w /ApplicationSpace/NordOS
+        test ! -w /ApplicationSpace/Linux
+
+        test -r /ApplicationSpace/NordOS/System/Libraries
+        test -x /ApplicationSpace/NordOS/System/Libraries
+
+        probe="$(mktemp "$home/Documents/.nord-probe.XXXXXX")"
+        rm -- "$probe"
+
+        if probe="$(mktemp /ApplicationSpace/.nord-probe.XXXXXX 2>/dev/null)"
+        then
+            rm -- "$probe"
+            echo "Application Space write protection failed." >&2
+            exit 1
+        fi
+    '
+
+echo "NordOS architectural filesystem permissions validated."
