@@ -150,6 +150,7 @@ class SessionBrokerTest(unittest.TestCase):
             'import socket\n'
             'from pathlib import Path\n'
             'assert not Path("/UserSpace").exists()\n'
+            'assert os.environ.get("NORD_USER_API_CHANNEL") == "stdin-seqpacket-v1"\n'
             'channel = socket.socket(fileno=os.dup(0))\n'
             'channel.settimeout(5)\n'
             'def request(**fields):\n'

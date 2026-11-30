@@ -110,6 +110,10 @@ class ConfinementAPITest(unittest.TestCase):
         ):
             self.assertIn(option, command)
 
+        self.assertNotIn(
+            "NORD_USER_API_CHANNEL", command
+        )
+
         run.assert_called_once()
 
         run.reset_mock()

@@ -107,6 +107,15 @@ def execute_confined(
         *arguments,
     ]
 
+    if request_channel is not None:
+        position = command.index("--clearenv") + 1
+
+        command[position:position] = [
+            "--setenv",
+            "NORD_USER_API_CHANNEL",
+            "stdin-seqpacket-v1",
+        ]
+
     try:
         result = subprocess.run(
             command,

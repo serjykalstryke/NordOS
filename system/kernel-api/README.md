@@ -148,6 +148,19 @@ additional operating-system privileges.
 This prototype authenticates possession of a session channel,
 not arbitrary host processes or individual executable files.
 
+The runtime advertises an inherited connected session channel
+using NORD_USER_API_CHANNEL=stdin-seqpacket-v1.
+
+File descriptor zero carries the connected Unix SOCK_SEQPACKET
+socket. Each request and response occupies one packet containing
+UTF-8 JSON.
+
+The transport marker is not an authentication credential.
+Authorization derives from the broker's private session.
+
+Native clients must not fall back to the legacy command-line
+transport when an advertised session channel fails.
+
 Production launcher integration and native application clients
 remain pending.
 
