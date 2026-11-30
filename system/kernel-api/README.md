@@ -27,6 +27,7 @@ The Python implementation currently provides:
 - Power management
 - Storage discovery
 - Network management
+- Default audio output volume and mute control
 - Firmware detection
 - Boot configuration
 - Filesystem mount detection

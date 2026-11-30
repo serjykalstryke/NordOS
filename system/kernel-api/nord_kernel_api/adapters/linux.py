@@ -7,6 +7,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+from ..api import KernelAPIError
+
 
 class LinuxKernelAdapter:
 
@@ -155,3 +157,64 @@ class LinuxKernelAdapter:
 
     def is_mountpoint(self, path):
         return path.is_mount()
+
+    @staticmethod
+    def _audio_control(*arguments):
+        try:
+            result = subprocess.run(
+                ["/usr/bin/wpctl", *arguments],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=5,
+                env={**os.environ, "LC_ALL": "C"},
+            )
+
+        except (
+            OSError,
+            subprocess.SubprocessError
+        ) as error:
+            raise KernelAPIError(
+                "Audio service unavailable or request failed."
+            ) from error
+
+        return result.stdout.strip()
+
+    def audio_output_state(self):
+        response = self._audio_control(
+            "get-volume",
+            "@DEFAULT_AUDIO_SINK@"
+        )
+
+        match = re.fullmatch(
+            r"Volume: ([0-9]+(?:[.][0-9]+)?)( \[MUTED\])?",
+            response
+        )
+
+        if match is None:
+            raise KernelAPIError(
+                "Invalid audio service response."
+            )
+
+        return {
+            "volume": float(match.group(1)),
+            "muted": match.group(2) is not None,
+        }
+
+    def set_audio_output_volume(self, volume):
+        self._audio_control(
+            "set-volume",
+            "@DEFAULT_AUDIO_SINK@",
+            str(volume)
+        )
+
+        return True
+
+    def set_audio_output_muted(self, muted):
+        self._audio_control(
+            "set-mute",
+            "@DEFAULT_AUDIO_SINK@",
+            "1" if muted else "0"
+        )
+
+        return True

@@ -1,5 +1,6 @@
 """Kernel-independent system capability interface."""
 
+import math
 import sys
 
 from pathlib import Path
@@ -147,3 +148,35 @@ class KernelAPI:
             )
 
         return self._adapter.is_mountpoint(path)
+
+    def audio_output_state(self):
+        """Return default output volume and mute state."""
+
+        return self._adapter.audio_output_state()
+
+    def set_audio_output_volume(self, volume):
+        """Set default output volume between 0.0 and 1.0."""
+
+        if (
+            isinstance(volume, bool)
+            or not isinstance(volume, (int, float))
+            or not 0.0 <= volume <= 1.0
+            or not math.isfinite(volume)
+        ):
+            raise KernelAPIError(
+                "Volume must be between 0.0 and 1.0."
+            )
+
+        return self._adapter.set_audio_output_volume(
+            float(volume)
+        )
+
+    def set_audio_output_muted(self, muted):
+        """Set the default output mute state."""
+
+        if not isinstance(muted, bool):
+            raise KernelAPIError(
+                "Mute state must be a boolean."
+            )
+
+        return self._adapter.set_audio_output_muted(muted)
