@@ -266,6 +266,33 @@ complete compositor security audit. Request-level
 authorization, executable identity and additional public
 protocol behavior require separate consideration.
 
+## GPU render capability
+
+Trusted runtime components may independently request GPU
+rendering access through the Kernel API.
+
+The Linux adapter validates a DRM render character device,
+checks ordinary user permissions and exposes only the
+selected device within the confined runtime.
+
+Primary DRM display-control devices, input devices and
+unrelated hardware remain unexposed by this capability.
+
+The host runtime may select a specific render device using
+NORD_RENDER_NODE. Otherwise the first accessible render
+node in sorted order is selected.
+
+GPU access is denied by default. Invalid explicit
+selections fail closed.
+
+The live regression test verifies that the confined process
+can open the selected render device and communicate with
+its kernel driver through libdrm.
+
+EGL, OpenGL and Skia rendering validation is separate.
+This capability is not yet enabled in registered
+application execution profiles.
+
 ## Trusted application registration
 
 Native application references in User Space must match the

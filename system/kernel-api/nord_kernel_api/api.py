@@ -189,7 +189,8 @@ class KernelAPI:
         arguments=(),
         *,
         request_channel=None,
-        graphical=False
+        graphical=False,
+        gpu=False
     ):
         """Execute an application in an isolated runtime.
 
@@ -238,6 +239,11 @@ class KernelAPI:
                 "Graphical access must be a boolean."
             )
 
+        if not isinstance(gpu, bool):
+            raise KernelAPIError(
+                "GPU access must be a boolean."
+            )
+
         options = {}
 
         if request_channel is not None:
@@ -245,6 +251,9 @@ class KernelAPI:
 
         if graphical:
             options["graphical"] = True
+
+        if gpu:
+            options["gpu"] = True
 
         return self._adapter.execute_confined(
             application_root,

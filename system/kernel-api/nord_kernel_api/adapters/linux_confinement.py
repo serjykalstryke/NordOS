@@ -16,7 +16,8 @@ def execute_confined(
     arguments,
     *,
     request_channel=None,
-    graphical=False
+    graphical=False,
+    gpu=False
 ):
     if os.geteuid() == 0:
         raise KernelAPIError(
@@ -107,6 +108,16 @@ def execute_confined(
         str(Path("/app") / relative_program),
         *arguments,
     ]
+
+    if gpu:
+        from .linux_graphics import gpu_arguments
+
+        position = command.index(
+            "--remount-ro",
+            command.index("--bind")
+        )
+
+        command[position:position] = gpu_arguments()
 
     if graphical:
         from .linux_graphics import graphical_arguments

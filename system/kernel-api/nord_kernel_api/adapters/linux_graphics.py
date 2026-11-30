@@ -2,6 +2,7 @@
 
 import os
 import stat
+import re
 
 from pathlib import Path
 from ..api import KernelAPIError
@@ -82,4 +83,90 @@ def graphical_arguments():
         "--setenv",
         "XDG_SESSION_TYPE",
         "wayland",
+    ]
+
+
+
+def validate_render_node(path):
+    path = Path(path)
+
+    if (
+        path.parent != Path("/dev/dri")
+        or not re.fullmatch(
+            r"renderD[0-9]+", path.name
+        )
+    ):
+        raise KernelAPIError(
+            "Invalid GPU render device."
+        )
+
+    try:
+        information = path.lstat()
+
+        if not stat.S_ISCHR(information.st_mode):
+            raise KernelAPIError(
+                "GPU render device is not a character device."
+            )
+
+        major = os.major(information.st_rdev)
+        minor = os.minor(information.st_rdev)
+
+        if (
+            major != 226
+            or not 128 <= minor <= 255
+            or path.name != f"renderD{minor}"
+        ):
+            raise KernelAPIError(
+                "Device is not a DRM render node."
+            )
+
+        if not os.access(
+            path, os.R_OK | os.W_OK
+        ):
+            raise KernelAPIError(
+                "GPU render device access denied."
+            )
+
+        return path
+
+    except OSError as error:
+        raise KernelAPIError(
+            "GPU render device unavailable."
+        ) from error
+
+
+def select_render_node():
+    """Select an accessible GPU render device."""
+
+    requested = os.environ.get("NORD_RENDER_NODE")
+
+    if requested is not None:
+        return validate_render_node(requested)
+
+    for candidate in sorted(
+        Path("/dev/dri").glob("renderD*")
+    ):
+        try:
+            return validate_render_node(candidate)
+        except KernelAPIError:
+            continue
+
+    raise KernelAPIError(
+        "No accessible DRM render device."
+    )
+
+
+def gpu_arguments():
+    device = select_render_node()
+
+    return [
+        "--dir", "/dev/dri",
+
+        "--dev-bind",
+        str(device),
+        str(device),
+
+        "--setenv",
+        "NORD_GPU_RENDER_NODE",
+        str(device),
     ]
