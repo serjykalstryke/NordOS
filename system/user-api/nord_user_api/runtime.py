@@ -1,0 +1,101 @@
+"""Native application runtime policy."""
+
+import hashlib
+import os
+import stat
+
+from pathlib import Path
+
+from .backends import BackendError
+from .confined_session import run_confined_session
+
+
+def private_directory(path):
+    path.mkdir(mode=0o700, exist_ok=True)
+
+    information = path.lstat()
+
+    if (
+        not stat.S_ISDIR(information.st_mode)
+        or information.st_uid != os.geteuid()
+        or information.st_mode & 0o077
+    ):
+        raise BackendError(
+            "Application data directory is not private."
+        )
+
+    return path
+
+
+def application_data(home, application_id):
+    """Allocate persistent storage for an application."""
+
+    identifier = hashlib.sha256(
+        application_id.encode("utf-8")
+    ).hexdigest()
+
+    root = private_directory(
+        Path(home) / ".nord-runtime"
+    )
+
+    return private_directory(
+        root / identifier
+    )
+
+
+def launch_isolated(
+    user_api,
+    backend,
+    app,
+    document=None,
+    appliance=False
+):
+    if app.get("runtime_profile") != "isolated-v1":
+        raise BackendError(
+            "Application has no supported isolation profile."
+        )
+
+    if (
+        app["architecture"],
+        backend.kernel_api.architecture()
+    ) != ("amd64", "amd64"):
+        raise BackendError(
+            "Unsupported application architecture."
+        )
+
+    if document is not None:
+        raise BackendError(
+            "Direct document opening is unavailable "
+            "for this isolated runtime profile."
+        )
+
+    launcher = backend.resolve(app)
+    payload = Path(app["payload"]).resolve()
+
+    data = application_data(
+        user_api.home,
+        app["id"]
+    )
+
+    arguments = (
+        ("--appliance",)
+        if appliance
+        else ()
+    )
+
+    exit_code = run_confined_session(
+        user_api,
+        backend.kernel_api,
+        app["id"],
+        payload,
+        launcher.relative_to(payload),
+        data,
+        arguments
+    )
+
+    return {
+        "application": app["id"],
+        "state": "exited",
+        "exit_code": exit_code,
+        "runtime_profile": "isolated-v1",
+    }

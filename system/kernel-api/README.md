@@ -151,6 +151,29 @@ not arbitrary host processes or individual executable files.
 Production launcher integration and native application clients
 remain pending.
 
+## Native application execution profiles
+
+The authoritative installed application manifest may specify
+NordOSRuntimeProfile as isolated-v1.
+
+The User API routes registered applications with this profile
+through private persistent application data allocation,
+session-bound API communication and kernel-enforced
+runtime confinement.
+
+User Space application references cannot override the
+installed execution profile.
+
+Isolation failures never trigger unrestricted execution.
+
+The initial profile deliberately denies direct document
+imports, host networking, GPU devices and graphical session
+access. Authorized document exports use the session broker.
+
+Applications without an explicit profile retain legacy
+execution for compatibility during development. This is
+a transitional profile, not an isolated runtime.
+
 ## Trusted application registration
 
 Native application references in User Space must match the

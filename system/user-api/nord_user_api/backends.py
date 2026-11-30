@@ -129,8 +129,18 @@ class NordOSBackend(ApplicationBackend):
                     "Application identity does not match installed payload."
                 )
 
+            profile = installed.get(
+                "NordOSRuntimeProfile", "legacy"
+            )
+
+            if profile not in ("legacy", "isolated-v1"):
+                raise BackendError(
+                    "Unsupported application runtime profile."
+                )
+
             return {
                 **app,
+                "runtime_profile": profile,
                 "name": installed["CFBundleDisplayName"],
                 "version": installed.get(
                     "CFBundleShortVersionString", ""

@@ -101,6 +101,17 @@ class UserAPI:
                 f"Runtime unavailable: {app['environment']}"
             )
 
+        if app.get("runtime_profile") == "isolated-v1":
+            from .runtime import launch_isolated
+
+            return launch_isolated(
+                self,
+                backend,
+                app,
+                document=document,
+                appliance=appliance
+            )
+
         if document is not None:
             document = Path(document).resolve(strict=True)
 
