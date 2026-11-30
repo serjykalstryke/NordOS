@@ -103,3 +103,15 @@ class KernelAPI:
             )
 
         return self._adapter.mounted_device_id(mountpoint)
+
+    def network_service(self):
+        """Return the platform network management service.
+
+        Provides network discovery, status, wireless controls
+        and connection management.
+
+        The platform retains authority over privileged
+        network operations.
+        """
+
+        return self._adapter.network_service()

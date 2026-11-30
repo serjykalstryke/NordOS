@@ -132,3 +132,8 @@ class LinuxKernelAdapter:
             )
 
         return identifier
+
+    def network_service(self):
+        from .linux_network import NetworkService
+
+        return NetworkService()
