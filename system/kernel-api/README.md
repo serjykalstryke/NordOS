@@ -108,6 +108,23 @@ additional enforcement.
 Privileged destructive storage operations remain under
 the authority of the installation service.
 
+## Trusted application registration
+
+Native application references in User Space must match the
+authoritative manifest installed in Application Space.
+
+The native runtime verifies payload path ownership, file
+types and write permissions before registering an application.
+
+Application names and versions originate from the protected
+manifest rather than writable user references.
+
+This verifies installed application identity, not the
+identity of a process making a User API request.
+
+Runtime confinement and authenticated caller identity
+remain separate security requirements.
+
 ## Native validation
 
 Validated compositor revision: 154b3a67d3d9

@@ -4,7 +4,7 @@ import os
 import plistlib
 from pathlib import Path
 
-from .backends import create_backends
+from .backends import BackendError, create_backends
 from .documents import Documents
 from .permissions import PermissionRequest, PermissionDenied, deny
 
@@ -59,6 +59,13 @@ class UserAPI:
                 }
 
                 backend = self.backends.get(environment)
+
+                if environment == "nordos":
+                    try:
+                        app = backend.verify_registration(app)
+                    except BackendError:
+                        # Invalid references cannot register native apps.
+                        continue
 
                 app["runtime_available"] = bool(
                     backend and backend.available

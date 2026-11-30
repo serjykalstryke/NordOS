@@ -1,9 +1,14 @@
 """Application environment adapters."""
 
 import os
+import plistlib
+import stat
 from pathlib import Path
 
 from nord_kernel_api import KernelAPI
+
+
+_TRUSTED_UID = 0
 
 
 class BackendError(Exception):
@@ -35,6 +40,107 @@ class NordOSBackend(ApplicationBackend):
         self.applications = (
             Path(application_space) / "NordOS" / "Applications"
         )
+
+    def _verify_protected_path(self, path, directory=False):
+        """Reject symlinks and writable system payload paths."""
+
+        root = self.applications.parent.parent
+
+        try:
+            relative = path.relative_to(root)
+        except ValueError as error:
+            raise BackendError(
+                "Path outside Application Space."
+            ) from error
+
+        current = root
+        components = relative.parts
+
+        if ".." in components:
+            raise BackendError(
+                "Invalid Application Space path."
+            )
+
+        paths = [root]
+
+        for component in components:
+            current = current / component
+            paths.append(current)
+
+        for index, candidate in enumerate(paths):
+            info = candidate.lstat()
+
+            expect_directory = (
+                index < len(paths) - 1 or directory
+            )
+
+            correct_type = (
+                stat.S_ISDIR(info.st_mode)
+                if expect_directory
+                else stat.S_ISREG(info.st_mode)
+            )
+
+            if (
+                not correct_type
+                or info.st_uid != _TRUSTED_UID
+                or info.st_mode & 0o022
+            ):
+                raise BackendError(
+                    "Untrusted Application Space payload."
+                )
+
+    def verify_registration(self, app):
+        """Verify a user-facing reference against its installed payload."""
+
+        try:
+            payload = Path(app["payload"])
+
+            if (
+                not payload.is_absolute()
+                or payload.parent != self.applications
+            ):
+                raise BackendError(
+                    "Invalid native application location."
+                )
+
+            manifest = payload / "Contents/Info.plist"
+            launcher = payload / "Contents/MacOS/launch"
+
+            self._verify_protected_path(manifest)
+            self._verify_protected_path(launcher)
+
+            if not os.access(launcher, os.X_OK):
+                raise BackendError(
+                    "Application executable unavailable."
+                )
+
+            with manifest.open("rb") as source:
+                installed = plistlib.load(source)
+
+            execution = installed["TypewriterExecution"]
+
+            if (
+                installed["TypewriterID"] != app["id"]
+                or execution["environment"] != "nordos"
+                or execution["architecture"] != app["architecture"]
+                or installed["NordOSPayload"] != str(payload)
+            ):
+                raise BackendError(
+                    "Application identity does not match installed payload."
+                )
+
+            return {
+                **app,
+                "name": installed["CFBundleDisplayName"],
+                "version": installed.get(
+                    "CFBundleShortVersionString", ""
+                ),
+            }
+
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            raise BackendError(
+                "Installed application identity could not be verified."
+            ) from error
 
     def resolve(self, app):
         root = self.applications.resolve()

@@ -151,7 +151,7 @@ for module in "$api_source"/*.py; do
 done
 
 install -Dm755 /dev/stdin "$root/ApplicationSpace/NordOS/System/Services/nord-user-api" <<'USERAPI'
-#!/usr/bin/python3
+#!/usr/bin/python3 -I
 import sys
 sys.path.insert(0, "/ApplicationSpace/NordOS/System/Libraries/user-api")
 sys.path.insert(0, "/ApplicationSpace/NordOS/System/Libraries/kernel-api")
