@@ -1,0 +1,251 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 022
+
+if [[ "$EUID" -ne 0 || "$#" -ne 2 ]]; then
+    echo "Usage: sudo install-runtimes ROOTFS BUILD_INPUTS_DIRECTORY"
+    exit 1
+fi
+
+ROOT="$(realpath -e "$1")"
+INPUTS="$(realpath -e "$2")"
+RUNTIMES="$ROOT/ApplicationSpace/Linux/System/Runtime"
+
+if [[ "$ROOT" == "/" ]]; then
+    echo "Unsafe target filesystem."
+    exit 1
+fi
+
+test -d "$RUNTIMES/Arch"
+test -d "$RUNTIMES/Debian"
+
+echo "=== Verify package inputs ==="
+
+(
+    cd "$INPUTS"
+    sha256sum -c inputs.sha256
+)
+
+ARCH_IMAGE="$INPUTS/runtime-inputs/archlinux-bootstrap-2026.11.01-x86_64.tar.zst"
+
+echo "=== Verify previously authenticated Arch bootstrap ==="
+
+test -f "$ARCH_IMAGE"
+
+printf '%s  %s\n' \
+    "655bc99849b80859173fa39338a6c910185e952173f6a1a61526cfa34ab8339c" \
+    "$ARCH_IMAGE" | sha256sum -c -
+
+echo "=== Provision Arch compatibility environment ==="
+
+unshare \
+    --mount \
+    --pid \
+    --fork \
+    --kill-child \
+    --propagation private \
+    bash -s -- "$RUNTIMES/Arch" "$ARCH_IMAGE" <<'ARCH'
+
+set -Eeuo pipefail
+
+ROOT="$1"
+IMAGE="$2"
+
+if [[ ! -x "$ROOT/usr/bin/pacman" ]]; then
+    test -z "$(find "$ROOT" -mindepth 1 -print -quit)"
+
+    tar \
+        --zstd \
+        --numeric-owner \
+        --strip-components=1 \
+        -xf "$IMAGE" \
+        -C "$ROOT"
+fi
+
+chown root:root "$ROOT"
+chmod 755 "$ROOT"
+
+install -d -o root -g root -m755 "$ROOT/data"
+
+printf '%s\n' \
+    'Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch' \
+    > "$ROOT/etc/pacman.d/mirrorlist"
+
+rm -f "$ROOT/etc/resolv.conf"
+cp -L /etc/resolv.conf "$ROOT/etc/resolv.conf"
+
+echo "=== Establish Arch root mount ==="
+
+mount --bind "$ROOT" "$ROOT"
+
+arch-chroot "$ROOT" /bin/bash -ec '
+    trap "gpgconf --kill all || true" EXIT
+
+    pacman-key --init
+    pacman-key --populate archlinux
+
+    pacman -Syu --noconfirm --needed \
+        base \
+        ca-certificates \
+        wayland \
+        mesa \
+        vulkan-icd-loader \
+        pipewire \
+        libpulse \
+        gtk3 \
+        dbus \
+        xdg-utils
+
+    pacman -Q glibc mesa wayland gtk3
+
+    pacman -Scc --noconfirm
+' </dev/null
+
+echo "ARCH RUNTIME PROVISIONING COMPLETE"
+
+ARCH
+
+echo "=== Provision Debian compatibility environment ==="
+
+unshare \
+    --mount \
+    --pid \
+    --fork \
+    --kill-child \
+    --propagation private \
+    bash -s -- "$RUNTIMES/Debian" "$INPUTS" <<'DEBIAN'
+
+set -Eeuo pipefail
+
+ROOT="$1"
+INPUTS="$2"
+
+if [[ ! -x "$ROOT/usr/bin/apt" ]]; then
+    test -z "$(find "$ROOT" -mindepth 1 -print -quit)"
+
+    debootstrap \
+        --variant=minbase \
+        --arch=amd64 \
+        trixie \
+        "$ROOT" \
+        https://deb.debian.org/debian
+fi
+
+chown root:root "$ROOT"
+chmod 755 "$ROOT"
+
+install -d -o root -g root -m755 "$ROOT/data"
+
+mount --rbind /dev "$ROOT/dev"
+mount --make-rslave "$ROOT/dev"
+mount -t proc proc "$ROOT/proc"
+mount -t sysfs sysfs "$ROOT/sys"
+mount -t tmpfs tmpfs "$ROOT/run"
+
+rm -f "$ROOT/etc/resolv.conf"
+cp -L /etc/resolv.conf "$ROOT/etc/resolv.conf"
+
+export DEBIAN_FRONTEND=noninteractive
+
+printf '#!/bin/sh\nexit 101\n' \
+    > "$ROOT/usr/sbin/policy-rc.d"
+
+chmod 755 "$ROOT/usr/sbin/policy-rc.d"
+
+cat > "$ROOT/etc/apt/sources.list" <<'SOURCES'
+deb https://deb.debian.org/debian trixie main
+deb https://deb.debian.org/debian trixie-updates main
+deb https://deb.debian.org/debian-security trixie-security main
+SOURCES
+
+echo "=== Install Debian graphical runtime and ChatGPT ==="
+
+PACKAGE="chatgpt_26.1120.50957_amd64.deb"
+
+install -m644 \
+    "$INPUTS/inputs/linux/$PACKAGE" \
+    "$ROOT/tmp/$PACKAGE"
+
+chroot "$ROOT" apt-get update
+
+chroot "$ROOT" apt-get install \
+    -y --no-install-recommends \
+    ca-certificates \
+    libgl1-mesa-dri \
+    libegl-mesa0 \
+    mesa-vulkan-drivers \
+    fonts-dejavu-core \
+    fonts-noto-color-emoji \
+    git \
+    "/tmp/$PACKAGE"
+
+chroot "$ROOT" dpkg-query -W chatgpt
+
+AUDIT="$(chroot "$ROOT" dpkg --audit)"
+
+if [[ -n "$AUDIT" ]]; then
+    printf '%s\n' "$AUDIT"
+    exit 1
+fi
+
+chroot "$ROOT" apt-get clean
+
+rm -f "$ROOT/tmp/$PACKAGE"
+rm -f "$ROOT/usr/sbin/policy-rc.d"
+
+echo "DEBIAN RUNTIME PROVISIONING COMPLETE"
+
+DEBIAN
+
+echo "=== Verify runtime mount cleanup ==="
+
+remaining="$(
+    findmnt -rn -o TARGET |
+        awk -v root="$RUNTIMES" \
+        '$0 == root || index($0, root "/") == 1'
+)"
+
+if [[ -n "$remaining" ]]; then
+    printf '%s\n' "$remaining"
+    exit 1
+fi
+
+echo "=== Verify independent package databases ==="
+
+test -d "$ROOT/var/lib/dpkg"
+test -d "$RUNTIMES/Debian/var/lib/dpkg"
+test -d "$RUNTIMES/Arch/var/lib/pacman/local"
+
+if chroot "$ROOT" dpkg-query -W chatgpt 2>/dev/null; then
+    echo "Unexpected ChatGPT installation in native NordOS."
+    exit 1
+fi
+
+echo "=== Verify runtime directory protection ==="
+
+for runtime in Arch Debian; do
+    chown root:root "$RUNTIMES/$runtime"
+    chmod 755 "$RUNTIMES/$runtime"
+
+    chroot "$ROOT" runuser -u nobody -- \
+        test ! -w "/ApplicationSpace/Linux/System/Runtime/$runtime"
+
+    rm -f "$RUNTIMES/$runtime/etc/resolv.conf"
+
+    printf '# Managed by NordOS runtime networking\n' \
+        > "$RUNTIMES/$runtime/etc/resolv.conf"
+
+    echo "Protected runtime: $runtime"
+done
+
+echo "=== Verify distribution identities ==="
+
+chroot "$RUNTIMES/Arch" cat /etc/os-release
+chroot "$RUNTIMES/Debian" cat /etc/os-release
+
+echo "=== Runtime filesystem sizes ==="
+
+du -shx "$RUNTIMES/Arch"
+du -shx "$RUNTIMES/Debian"
+
+echo "NORDOS LINUX RUNTIME PROVISIONING COMPLETE"
