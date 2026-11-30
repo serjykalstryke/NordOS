@@ -219,6 +219,16 @@ class LinuxKernelAdapter:
 
         return True
 
+
+    def execute_linux_runtime(
+        self, runtime, executable, data_root, arguments
+    ):
+        from .linux_runtime import execute_linux_runtime
+
+        return execute_linux_runtime(
+            runtime, executable, data_root, arguments
+        )
+
     def execute_confined(
         self,
         application_root,

@@ -181,6 +181,34 @@ class KernelAPI:
 
         return self._adapter.set_audio_output_muted(muted)
 
+
+    def execute_linux_runtime(
+        self, runtime, executable, data_root, arguments=()
+    ):
+        """Execute using an independent Linux userspace."""
+        executable = Path(executable)
+        data_root = Path(data_root)
+
+        if (
+            not isinstance(runtime, str)
+            or not executable.is_absolute()
+            or ".." in executable.parts
+            or not data_root.is_absolute()
+        ):
+            raise KernelAPIError("Invalid Linux runtime request.")
+
+        if isinstance(arguments, (str, bytes)):
+            raise KernelAPIError("Arguments must be a sequence.")
+
+        arguments = tuple(arguments)
+
+        if not all(isinstance(arg, str) for arg in arguments):
+            raise KernelAPIError("Arguments must be strings.")
+
+        return self._adapter.execute_linux_runtime(
+            runtime, executable, data_root, arguments
+        )
+
     def execute_confined(
         self,
         application_root,
