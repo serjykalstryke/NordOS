@@ -389,8 +389,14 @@ return a bounded error.
 This grants access to document contents, not the original
 filesystem path or continuing access to the document.
 
-Native SDK response decoding and the production permission
-dialog are validated separately.
+The native C++ SDK automatically negotiates sealed responses
+for document imports. It validates descriptor count, file
+type, seals and size before decoding with positional reads.
+
+Malformed responses invalidate the private session without
+falling back to unrestricted CLI execution.
+
+The production permission dialog is validated separately.
 
 ## Trusted application registration
 
