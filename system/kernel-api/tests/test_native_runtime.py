@@ -263,5 +263,67 @@ class NativeRuntimeTest(unittest.TestCase):
         )
 
 
+    @unittest.skipUnless(
+        os.environ.get("NORD_TEST_CONFINEMENT") == "1"
+        and os.environ.get("NORD_NATIVE_PROBE")
+        and os.environ.get("NORD_NATIVE_BASE_LIBRARY"),
+        "Native SDK integration probe not supplied"
+    )
+    def test_live_native_sdk_pipeline(self):
+        import shutil
+
+        shutil.copyfile(
+            os.environ["NORD_NATIVE_PROBE"],
+            self.launcher
+        )
+
+        self.launcher.chmod(0o755)
+
+        library = (
+            self.launcher.parent
+            / "libnord-toolkit-base.so.1"
+        )
+
+        shutil.copyfile(
+            os.environ["NORD_NATIVE_BASE_LIBRARY"],
+            library
+        )
+
+        library.chmod(0o644)
+
+        self.authorizer.side_effect = (
+            lambda permission:
+                permission.filename != "denied.txt"
+        )
+
+        result = self.api.launch("test.runtime")
+
+        self.assertEqual(result["exit_code"], 0)
+
+        self.assertEqual(
+            result["runtime_profile"],
+            "isolated-v1"
+        )
+
+        self.assertFalse(
+            (self.documents / "denied.txt").exists()
+        )
+
+        self.assertEqual(
+            (self.documents / "native-sdk.md").read_text(),
+            "# NordOS\n\nNative SDK validated."
+        )
+
+        self.assertEqual(
+            self.authorizer.call_count, 3
+        )
+
+        for call in self.authorizer.call_args_list:
+            self.assertEqual(
+                call.args[0].application,
+                "test.runtime"
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

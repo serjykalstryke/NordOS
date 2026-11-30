@@ -187,6 +187,26 @@ Applications without an explicit profile retain legacy
 execution for compatibility during development. This is
 a transitional profile, not an isolated runtime.
 
+## Native SDK integration testing
+
+The native UserApiClient in Nord Toolkit supports the
+private session transport without changing its public
+request interface.
+
+The cross-repository integration probe compiles against
+the actual Toolkit base library and executes through the
+registered native application runtime inside Bubblewrap.
+
+The probe verifies directory requests, authorized document
+exports, denied document exports, restricted operations
+and broker-bound application identity.
+
+Run the integration suite with:
+
+    bash system/kernel-api/tests/run-native-sdk-probe
+
+The probe uses temporary application payloads and documents.
+
 ## Trusted application registration
 
 Native application references in User Space must match the

@@ -1,0 +1,71 @@
+#!/bin/bash
+set -euo pipefail
+
+FOUNDATION="$(cd "$(dirname "$0")/../../.." && pwd)"
+TOOLKIT="${1:-$HOME/Development/NordToolkit}"
+BUILD="${2:-$TOOLKIT/build}"
+
+cd "$FOUNDATION"
+
+echo "=== Toolkit revision ==="
+git -C "$TOOLKIT" --no-pager log -1 --oneline
+
+echo
+echo "=== Build native SDK library ==="
+
+cmake --build "$BUILD" \
+    --target nord-toolkit-base \
+    --parallel 3
+
+LIBRARY="$(find "$BUILD" \
+    -name libnord-toolkit-base.so \
+    -print -quit)"
+
+if [[ -z "$LIBRARY" ]]; then
+    echo "Could not locate the built Toolkit base library."
+    exit 1
+fi
+
+LIBRARY="$(realpath -e "$LIBRARY")"
+
+if ! readelf -d "$LIBRARY" |
+    grep -F '[libnord-toolkit-base.so.1]' >/dev/null
+then
+    echo "Unexpected Toolkit library SONAME."
+    exit 1
+fi
+
+TEMP="$(mktemp -d /tmp/nord-native-sdk.XXXXXX)"
+
+trap 'rm -rf -- "$TEMP"' EXIT
+
+echo
+echo "=== Compile native integration application ==="
+
+g++ -std=c++20 \
+    -I "$TOOLKIT/src" \
+    system/kernel-api/tests/native_user_api_probe.cpp \
+    "$LIBRARY" \
+    -Wl,-rpath,'$ORIGIN' \
+    -pthread \
+    -o "$TEMP/native-user-api-probe"
+
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$PWD/system/kernel-api:$PWD/system/user-api"
+
+export NORD_TEST_CONFINEMENT=1
+export NORD_NATIVE_PROBE="$TEMP/native-user-api-probe"
+export NORD_NATIVE_BASE_LIBRARY="$LIBRARY"
+
+echo
+echo "=== Native C++ integration test ==="
+
+python3 -m unittest discover \
+    -s system/kernel-api/tests \
+    -p test_native_runtime.py -v
+
+echo
+echo "=== Full architectural regression suite ==="
+
+python3 -m unittest discover \
+    -s system/kernel-api/tests -v
