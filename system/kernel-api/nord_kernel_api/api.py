@@ -180,3 +180,59 @@ class KernelAPI:
             )
 
         return self._adapter.set_audio_output_muted(muted)
+
+    def execute_confined(
+        self,
+        application_root,
+        executable,
+        data_root,
+        arguments=()
+    ):
+        """Execute an application in an isolated runtime.
+
+        The trusted runtime selects the application payload
+        and private data directory.
+
+        This capability never falls back to unrestricted
+        execution.
+        """
+
+        application_root = Path(application_root)
+        executable = Path(executable)
+        data_root = Path(data_root)
+
+        if (
+            not application_root.is_absolute()
+            or not data_root.is_absolute()
+        ):
+            raise KernelAPIError(
+                "Runtime directories must be absolute."
+            )
+
+        if (
+            executable.is_absolute()
+            or executable == Path(".")
+            or ".." in executable.parts
+        ):
+            raise KernelAPIError(
+                "Executable must be relative to its payload."
+            )
+
+        if isinstance(arguments, (str, bytes)):
+            raise KernelAPIError(
+                "Arguments must be a sequence of strings."
+            )
+
+        arguments = tuple(arguments)
+
+        if not all(isinstance(arg, str) for arg in arguments):
+            raise KernelAPIError(
+                "Process arguments must be strings."
+            )
+
+        return self._adapter.execute_confined(
+            application_root,
+            executable,
+            data_root,
+            arguments
+        )

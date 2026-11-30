@@ -108,6 +108,25 @@ additional enforcement.
 Privileged destructive storage operations remain under
 the authority of the installation service.
 
+## Application runtime confinement
+
+The Linux adapter implements an isolated application
+execution capability using Bubblewrap.
+
+The initial profile provides a read-only application
+payload, read-only system runtime, private writable data,
+isolated process and network namespaces, restricted
+devices and prevention of privilege escalation.
+
+Confinement failure never falls back to unrestricted
+application execution.
+
+The initial profile is intended for isolated test
+applications. Desktop integration, authorized document
+access, GPU access and network permissions remain pending.
+
+The existing Nord Write launch path is unchanged.
+
 ## Trusted application registration
 
 Native application references in User Space must match the

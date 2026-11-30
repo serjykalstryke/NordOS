@@ -1,0 +1,127 @@
+"""Linux application runtime isolation."""
+
+import os
+import stat
+import subprocess
+import sys
+
+from pathlib import Path
+from ..api import KernelAPIError
+
+
+def execute_confined(
+    application_root,
+    executable,
+    data_root,
+    arguments
+):
+    if os.geteuid() == 0:
+        raise KernelAPIError(
+            "Applications must not execute as root."
+        )
+
+    try:
+        application_root = application_root.resolve(strict=True)
+        data_root = data_root.resolve(strict=True)
+
+        program = (
+            application_root / executable
+        ).resolve(strict=True)
+
+        if (
+            not application_root.is_dir()
+            or not data_root.is_dir()
+            or application_root == Path("/")
+            or data_root == Path("/")
+            or data_root.is_relative_to(application_root)
+            or application_root.is_relative_to(data_root)
+            or not program.is_relative_to(application_root)
+            or not program.is_file()
+            or not os.access(program, os.X_OK)
+        ):
+            raise KernelAPIError(
+                "Invalid confined runtime layout."
+            )
+
+        data_info = data_root.stat()
+
+        if (
+            data_info.st_uid != os.geteuid()
+            or stat.S_IMODE(data_info.st_mode) & 0o077
+        ):
+            raise KernelAPIError(
+                "Application data directory must be private."
+            )
+
+    except OSError as error:
+        raise KernelAPIError(
+            "Runtime payload or data directory unavailable."
+        ) from error
+
+    relative_program = program.relative_to(application_root)
+
+    command = [
+        "/usr/bin/bwrap",
+
+        "--unshare-user",
+        "--disable-userns",
+        "--unshare-pid",
+        "--unshare-net",
+        "--unshare-ipc",
+        "--unshare-uts",
+
+        "--die-with-parent",
+        "--new-session",
+        "--cap-drop", "ALL",
+
+        "--clearenv",
+        "--setenv", "PATH", "/usr/bin:/bin",
+        "--setenv", "HOME", "/data",
+        "--setenv", "LANG", "C.UTF-8",
+        "--setenv", "XDG_DATA_HOME", "/data/share",
+        "--setenv", "XDG_CONFIG_HOME", "/data/config",
+        "--setenv", "XDG_CACHE_HOME", "/data/cache",
+
+        "--ro-bind", "/usr", "/usr",
+
+        "--symlink", "usr/bin", "/bin",
+        "--symlink", "usr/lib", "/lib",
+        "--symlink", "usr/lib64", "/lib64",
+        "--symlink", "usr/sbin", "/sbin",
+
+        "--proc", "/proc",
+        "--remount-ro", "/proc",
+        "--dev", "/dev",
+        "--tmpfs", "/tmp",
+
+        "--ro-bind", str(application_root), "/app",
+        "--bind", str(data_root), "/data",
+
+        "--remount-ro", "/",
+        "--chdir", "/app",
+
+        "--",
+        str(Path("/app") / relative_program),
+        *arguments,
+    ]
+
+    try:
+        result = subprocess.run(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=sys.stderr,
+            close_fds=True,
+            env={
+                "PATH": "/usr/bin:/bin",
+                "LC_ALL": "C",
+            },
+            check=False,
+            shell=False,
+        )
+
+    except OSError as error:
+        raise KernelAPIError(
+            "Confined runtime could not be started."
+        ) from error
+
+    return result.returncode

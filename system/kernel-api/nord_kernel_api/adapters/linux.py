@@ -218,3 +218,19 @@ class LinuxKernelAdapter:
         )
 
         return True
+
+    def execute_confined(
+        self,
+        application_root,
+        executable,
+        data_root,
+        arguments
+    ):
+        from .linux_confinement import execute_confined
+
+        return execute_confined(
+            application_root,
+            executable,
+            data_root,
+            arguments
+        )
