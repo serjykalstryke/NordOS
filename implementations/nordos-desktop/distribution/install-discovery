@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+test "$EUID" -eq 0
+test "$#" -eq 1
+
+ROOT="$(realpath -e "$1")"
+
+SERVICE="/ApplicationSpace/NordOS/System/Services/nord-application-discovery"
+
+install -d -m755 \
+    "$ROOT/etc/systemd/system" \
+    "$ROOT/etc/systemd/user" \
+    "$ROOT/usr/local/bin" \
+    "$(dirname "$ROOT$SERVICE")"
+
+install -d -o root -g root -m755 \
+    "$ROOT/ApplicationSpace/NordOS/System/Services/ApplicationCatalog"
+
+cat > "$ROOT$SERVICE" <<'PY'
+#!/usr/bin/python3 -I
+
+import sys
+
+library = "/ApplicationSpace/NordOS/System/Libraries"
+
+sys.path.insert(0, library + "/kernel-api")
+sys.path.insert(0, library + "/user-api")
+
+from nord_user_api.discovery import main
+
+sys.exit(main())
+PY
+
+chown root:root "$ROOT$SERVICE"
+chmod 755 "$ROOT$SERVICE"
+
+ln -sfn "$SERVICE" \
+    "$ROOT/usr/local/bin/nord-application-discovery"
+
+cat > "$ROOT/etc/systemd/system/nord-application-discovery.service" <<'UNIT'
+[Unit]
+Description=NordOS Application Discovery
+After=local-fs.target
+Before=systemd-user-sessions.service display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/nord-application-discovery --register
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+cat > "$ROOT/etc/systemd/user/nord-application-pointers.service" <<'UNIT'
+[Unit]
+Description=NordOS Application Pointer Reconciliation
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/nord-application-discovery --provision
+
+[Install]
+WantedBy=default.target
+UNIT
+
+cat > "$ROOT/etc/systemd/user/nord-application-pointers.path" <<'UNIT'
+[Unit]
+Description=Watch NordOS Application Catalog
+
+[Path]
+PathChanged=/ApplicationSpace/NordOS/System/Services/ApplicationCatalog/revision
+Unit=nord-application-pointers.service
+
+[Install]
+WantedBy=default.target
+UNIT
+
+systemctl --root="$ROOT" enable \
+    nord-application-discovery.service
+
+systemctl --root="$ROOT" --global enable \
+    nord-application-pointers.service
+
+systemctl --root="$ROOT" --global enable nord-application-pointers.path

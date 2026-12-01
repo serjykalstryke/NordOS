@@ -60,8 +60,43 @@ def wayland_endpoint():
         ) from error
 
 
-def graphical_arguments():
-    endpoint = wayland_endpoint()
+def validate_execution_endpoint(endpoint):
+    endpoint = Path(endpoint)
+    runtime = Path("/run/user") / str(os.getuid())
+
+    if (
+        endpoint.parent.parent != runtime
+        or not endpoint.parent.name.startswith("nord-exec-")
+        or endpoint.name != "wayland"
+    ):
+        raise KernelAPIError(
+            "Invalid execution Wayland endpoint."
+        )
+
+    directory = endpoint.parent.lstat()
+    information = endpoint.lstat()
+
+    if (
+        not stat.S_ISDIR(directory.st_mode)
+        or directory.st_uid != os.getuid()
+        or directory.st_mode & 0o077
+        or not stat.S_ISSOCK(information.st_mode)
+        or information.st_uid != os.getuid()
+        or information.st_mode & 0o077
+    ):
+        raise KernelAPIError(
+            "Untrusted execution Wayland endpoint."
+        )
+
+    return endpoint
+
+
+def _graphical_arguments(execution_endpoint=None):
+    endpoint = (
+        wayland_endpoint()
+        if execution_endpoint is None
+        else validate_execution_endpoint(execution_endpoint)
+    )
 
     return [
         "--dir", "/run",
@@ -361,3 +396,28 @@ def gpu_discovery_arguments(render):
         raise KernelAPIError(
             "GPU discovery metadata unavailable."
         ) from error
+
+
+def graphical_arguments(execution_endpoint=None):
+    arguments = _graphical_arguments(execution_endpoint)
+
+    if execution_endpoint is not None:
+        directory = Path(execution_endpoint).parent / "drops"
+        information = directory.lstat()
+
+        if (
+            not stat.S_ISDIR(information.st_mode)
+            or information.st_uid != os.getuid()
+            or information.st_mode & 0o077
+        ):
+            raise KernelAPIError(
+                "Invalid execution drop directory."
+            )
+
+        arguments.extend([
+            "--ro-bind",
+            str(directory),
+            "/run/nord-wayland/drops"
+        ])
+
+    return arguments

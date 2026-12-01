@@ -127,6 +127,14 @@ ln -sfn \
     /ApplicationSpace/NordOS/System/Services/nord-user-api \
     "$ROOT/usr/local/bin/nord-user-api"
 
+echo "=== Install application discovery services ==="
+
+DIST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+"$DIST/install-application-authorities" "$ROOT"
+"$DIST/install-package-service" "$ROOT"
+"$DIST/install-discovery" "$ROOT"
+
 echo "=== Validate API imports ==="
 
 chroot "$ROOT" env \

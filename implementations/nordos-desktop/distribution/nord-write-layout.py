@@ -43,9 +43,31 @@ def apply_layout(
     ] = "nordos"
 
     data["NordOSPayload"] = str(native_bundle)
+
+    icon = backend / "Contents/Resources/icon.svg"
+
+    if not icon.is_file():
+        raise ValueError("Missing Nord Write application icon.")
+
+    data["NordApplicationIcon"] = str(
+        native_bundle / "Contents/Resources/icon.svg"
+    )
+
     data["CFBundleShortVersionString"] = version
 
     manifest.write_bytes(plistlib.dumps(data))
+
+    # Application Space payloads must not be writable
+    # by groups or other users, regardless of build umask.
+    for entry in (backend, *backend.rglob("*")):
+        if entry.is_symlink():
+            continue
+
+        if entry.is_file() or entry.is_dir():
+            entry.chmod(
+                (entry.stat().st_mode & 0o7777) & ~0o022
+            )
+
 
     launcher = app / "usr/bin/nord-write"
     launcher.unlink()

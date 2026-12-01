@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+
+set -Eeuo pipefail
+
+test "$EUID" -eq 0
+test "$#" -eq 1
+
+ROOT="$(realpath -e "$1")"
+
+SERVICE="/ApplicationSpace/NordOS/System/Services/nord-package"
+TRANSACTIONS="/ApplicationSpace/NordOS/System/Installation/Transactions"
+
+install -d -o root -g root -m700 \
+    "$ROOT$TRANSACTIONS" "$ROOT$TRANSACTIONS/Retired"
+
+install -d -o root -g root -m755 \
+    "$(dirname "$ROOT$SERVICE")" \
+    "$ROOT/usr/local/bin"
+
+cat > "$ROOT$SERVICE" <<'PYTHON'
+#!/usr/bin/python3 -I
+
+import sys
+
+library = "/ApplicationSpace/NordOS/System/Libraries"
+
+sys.path.insert(0, library + "/kernel-api")
+sys.path.insert(0, library + "/user-api")
+
+from nord_user_api.package_cli import main
+
+sys.exit(main())
+PYTHON
+
+chown root:root "$ROOT$SERVICE"
+chmod 755 "$ROOT$SERVICE"
+
+ln -sfn "$SERVICE" \
+    "$ROOT/usr/local/bin/nord-package"
+
+echo "NordOS package authority provisioned."

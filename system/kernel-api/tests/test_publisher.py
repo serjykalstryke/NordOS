@@ -1,0 +1,331 @@
+import os
+import plistlib
+import tempfile
+import unittest
+
+from pathlib import Path
+from unittest.mock import patch
+
+from nord_user_api.api import UserAPI
+from nord_user_api.publication import (
+    PublicationError,
+    prepare_snapshot,
+)
+from nord_user_api.publisher import (
+    publish_snapshot,
+    verify_published,
+)
+
+
+class NativePublisherTest(unittest.TestCase):
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+
+        self.root = Path(temporary.name)
+
+        self.staging = self.root / "staging"
+        self.quarantine = self.root / "quarantine"
+
+        self.space = self.root / "ApplicationSpace"
+
+        self.applications = (
+            self.space / "NordOS/Applications"
+        )
+
+        self.home = self.root / "home"
+
+        self.staging.mkdir(mode=0o700)
+        self.quarantine.mkdir(mode=0o700)
+
+        self.applications.mkdir(parents=True)
+
+        for directory in (
+            self.space,
+            self.space / "NordOS",
+            self.applications
+        ):
+            directory.chmod(0o755)
+
+        bundle = self.staging / "Editor.app"
+
+        launcher = bundle / "Contents/MacOS/launch"
+
+        launcher.parent.mkdir(parents=True)
+
+        launcher.write_text("#!/bin/sh\nexit 0\n")
+        launcher.chmod(0o755)
+
+        manifest = {
+            "TypewriterID": "nord.editor",
+            "CFBundleDisplayName": "Editor",
+            "CFBundleShortVersionString": "1.0",
+            "TypewriterExecution": {
+                "environment": "nordos",
+                "architecture": "amd64"
+            },
+            "NordOSRuntimeProfile":
+                "isolated-graphical-v1",
+
+            # Untrusted compatibility metadata must not
+            # survive publication.
+            "NordOSPayload": "/tmp/untrusted",
+            "NordDesktopId": "another-application"
+        }
+
+        path = bundle / "Contents/Info.plist"
+
+        path.write_bytes(plistlib.dumps(manifest))
+        path.chmod(0o644)
+
+        self.snapshot, self.receipt = prepare_snapshot(
+            self.staging,
+            bundle.name,
+            self.quarantine,
+            os.getuid()
+        )
+
+    def publish(self, approved=None, registered=()):
+        return publish_snapshot(
+            self.quarantine,
+            self.applications,
+            self.snapshot.name,
+            approved or self.receipt["sha256"],
+            registered_ids=registered,
+            owner=os.getuid()
+        )
+
+    def test_retirement_and_restoration(self):
+        import json
+
+        from nord_user_api.lifecycle import (
+            retire_application,
+            restore_application,
+            retired_identities,
+        )
+
+        payload = self.publish()
+
+        retired = self.quarantine / "Retired"
+        retired.mkdir(mode=0o700)
+
+        applications = self.home / "Applications"
+        applications.mkdir(parents=True)
+
+        pointer = applications / "Editor.nord"
+
+        pointer.write_text(json.dumps({
+            "format": 1,
+            "application": "nord.editor"
+        }))
+
+        with patch(
+            "nord_user_api.backends._TRUSTED_UID",
+            os.getuid()
+        ):
+            api = UserAPI(
+                home=self.home,
+                application_space=self.space
+            )
+
+            self.assertIn(
+                "nord.editor", api.applications()
+            )
+
+            destination = retire_application(
+                self.applications,
+                retired,
+                "nord.editor",
+                owner=os.getuid()
+            )
+
+            self.assertFalse(payload.exists())
+            self.assertTrue(destination.exists())
+            self.assertTrue(pointer.exists())
+
+            self.assertNotIn(
+                "nord.editor", api.applications()
+            )
+
+            self.assertIn(
+                "nord.editor", retired_identities(retired)
+            )
+
+            restored = restore_application(
+                self.applications,
+                retired,
+                "nord.editor",
+                owner=os.getuid()
+            )
+
+            self.assertEqual(restored, payload)
+
+            self.assertIn(
+                "nord.editor", api.applications()
+            )
+
+            self.assertFalse(destination.exists())
+            self.assertTrue(pointer.exists())
+
+    def test_restore_identity_conflict(self):
+        from nord_user_api.lifecycle import (
+            retire_application,
+            restore_application,
+        )
+
+        self.publish()
+
+        retired = self.quarantine / "Retired"
+        retired.mkdir(mode=0o700)
+
+        retire_application(
+            self.applications,
+            retired,
+            "nord.editor",
+            owner=os.getuid()
+        )
+
+        with self.assertRaises(PublicationError):
+            restore_application(
+                self.applications,
+                retired,
+                "nord.editor",
+                registered_ids=("nord.editor",),
+                owner=os.getuid()
+            )
+
+    def test_retire_invalid_identity(self):
+        from nord_user_api.lifecycle import retire_application
+
+        with self.assertRaises(PublicationError):
+            retire_application(
+                self.applications,
+                self.quarantine,
+                "../editor",
+                owner=os.getuid()
+            )
+
+    def test_authorized_publication(self):
+        payload = self.publish()
+
+        self.assertTrue(payload.is_dir())
+
+        receipt = verify_published(
+            payload, owner=os.getuid()
+        )
+
+        self.assertEqual(
+            receipt["approved_sha256"],
+            self.receipt["sha256"]
+        )
+
+        manifest = plistlib.loads(
+            (payload / "Contents/Info.plist").read_bytes()
+        )
+
+        self.assertEqual(
+            manifest["NordOSPayload"], str(payload)
+        )
+
+        self.assertNotIn("NordDesktopId", manifest)
+
+    def test_wrong_approval_rejected(self):
+        with self.assertRaises(PublicationError):
+            self.publish("0" * 64)
+
+        self.assertEqual(
+            list(self.applications.iterdir()), []
+        )
+
+    def test_modified_snapshot_rejected(self):
+        launcher = (
+            self.snapshot
+            / "payload.app/Contents/MacOS/launch"
+        )
+
+        launcher.chmod(0o755)
+        launcher.write_text("tampered")
+        launcher.chmod(0o555)
+
+        with self.assertRaises(PublicationError):
+            self.publish()
+
+    def test_existing_installation_not_overwritten(self):
+        self.publish()
+
+        with self.assertRaises(PublicationError):
+            self.publish()
+
+    def test_registered_identity_conflict(self):
+        with self.assertRaises(PublicationError):
+            self.publish(registered=("nord.editor",))
+
+    def test_modified_published_content_rejected(self):
+        payload = self.publish()
+
+        launcher = payload / "Contents/MacOS/launch"
+
+        launcher.chmod(0o755)
+        launcher.write_text("tampered")
+        launcher.chmod(0o555)
+
+        with self.assertRaises(PublicationError):
+            verify_published(payload, owner=os.getuid())
+
+    def test_backend_rejects_modified_publication(self):
+        from nord_user_api.backends import BackendError
+
+        payload = self.publish()
+
+        with patch(
+            "nord_user_api.backends._TRUSTED_UID",
+            os.getuid()
+        ):
+            api = UserAPI(
+                home=self.home,
+                application_space=self.space
+            )
+
+            app = api.installed_applications()["nord.editor"]
+
+            launcher = payload / "Contents/MacOS/launch"
+
+            launcher.chmod(0o755)
+            launcher.write_text("modified")
+            launcher.chmod(0o555)
+
+            with self.assertRaises(BackendError):
+                api.backends["nordos"].verify_registration(app)
+
+    def test_catalog_integrity_enforcement(self):
+        payload = self.publish()
+
+        with patch(
+            "nord_user_api.backends._TRUSTED_UID",
+            os.getuid()
+        ):
+            api = UserAPI(
+                home=self.home,
+                application_space=self.space
+            )
+
+            self.assertIn(
+                "nord.editor",
+                api.installed_applications()
+            )
+
+            receipt = (
+                payload / "Contents/NordPublication.json"
+            )
+
+            receipt.unlink()
+
+            self.assertNotIn(
+                "nord.editor",
+                api.installed_applications()
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

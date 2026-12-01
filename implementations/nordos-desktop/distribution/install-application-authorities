@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+
+set -Eeuo pipefail
+
+test "$EUID" -eq 0
+test "$#" -eq 1
+
+ROOT="$(realpath -e "$1")"
+
+CONFIG="/usr/lib/sysusers.d/nord-application-authorities.conf"
+
+install -d -m755 "$ROOT/usr/lib/sysusers.d"
+
+cat > "$ROOT$CONFIG" <<'SYSUSERS'
+u nord-install - "NordOS installation authority" /nonexistent /usr/sbin/nologin
+u nord-payload - "NordOS passive payload owner" /nonexistent /usr/sbin/nologin
+SYSUSERS
+
+chown root:root "$ROOT$CONFIG"
+chmod 644 "$ROOT$CONFIG"
+
+chroot "$ROOT" /usr/bin/systemd-sysusers "$CONFIG"
+
+chroot "$ROOT" install -d \
+    -o root -g root -m755 \
+    /ApplicationSpace/NordOS/System/Installation
+
+chroot "$ROOT" install -d \
+    -o nord-install -g nord-install -m700 \
+    /ApplicationSpace/NordOS/System/Installation/Staging
+
+echo "NordOS application authorities provisioned."

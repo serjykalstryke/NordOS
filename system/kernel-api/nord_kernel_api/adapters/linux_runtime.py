@@ -16,10 +16,18 @@ SUPPORTED = ("Arch", "Debian")
 
 def execute_linux_runtime(
     runtime, executable, data_root, arguments,
-    *, graphical=False, outbound=False, nested_userns=False
+    *, graphical=False, outbound=False, nested_userns=False,
+    resource_identities=None, execution_wayland=None
 ):
     if os.geteuid() == 0:
         raise KernelAPIError("Applications must not execute as root.")
+
+    if execution_wayland is not None and (
+        not graphical or resource_identities is None
+    ):
+        raise KernelAPIError(
+            "Execution endpoint requires resource-aware graphics."
+        )
 
     if runtime not in SUPPORTED:
         raise KernelAPIError("Unsupported Linux runtime.")
@@ -98,7 +106,11 @@ def execute_linux_runtime(
 
         position = command.index("--chdir")
 
-        command[position:position] = graphical_arguments() + [
+        command[position:position] = (
+            graphical_arguments()
+            if execution_wayland is None
+            else graphical_arguments(execution_wayland)
+        ) + [
             "--setenv", "LIBGL_ALWAYS_SOFTWARE", "1",
         ]
 
@@ -109,6 +121,15 @@ def execute_linux_runtime(
             "--setenv", "BROWSER", "/usr/bin/firefox-esr",
             "--setenv", "MOZ_ENABLE_WAYLAND", "1",
         ]
+
+    if resource_identities is not None:
+        from .linux_resources import resource_arguments
+
+        position = command.index("--chdir")
+
+        command[position:position] = resource_arguments(
+            resource_identities
+        )
 
     with ExitStack() as stack:
         if outbound:

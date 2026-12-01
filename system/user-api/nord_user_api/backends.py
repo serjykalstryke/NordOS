@@ -7,6 +7,11 @@ from pathlib import Path
 
 from nord_kernel_api import KernelAPI
 
+from .trust import (
+    TrustError,
+    verify_protected_path,
+)
+
 
 _TRUSTED_UID = 0
 
@@ -30,6 +35,20 @@ class ApplicationBackend:
             f"{app['environment']} runtime is not available."
         )
 
+    def _verify_protected_path(self, path, directory=False):
+        """Apply the centralized NordOS trust policy."""
+
+        try:
+            verify_protected_path(
+                self.applications.parent.parent,
+                path,
+                directory,
+                system_uid=_TRUSTED_UID
+            )
+        except TrustError as error:
+            raise BackendError(str(error)) from error
+
+
 
 class NordOSBackend(ApplicationBackend):
 
@@ -45,54 +64,6 @@ class NordOSBackend(ApplicationBackend):
         self.applications = (
             Path(application_space) / "NordOS" / "Applications"
         )
-
-    def _verify_protected_path(self, path, directory=False):
-        """Reject symlinks and writable system payload paths."""
-
-        root = self.applications.parent.parent
-
-        try:
-            relative = path.relative_to(root)
-        except ValueError as error:
-            raise BackendError(
-                "Path outside Application Space."
-            ) from error
-
-        current = root
-        components = relative.parts
-
-        if ".." in components:
-            raise BackendError(
-                "Invalid Application Space path."
-            )
-
-        paths = [root]
-
-        for component in components:
-            current = current / component
-            paths.append(current)
-
-        for index, candidate in enumerate(paths):
-            info = candidate.lstat()
-
-            expect_directory = (
-                index < len(paths) - 1 or directory
-            )
-
-            correct_type = (
-                stat.S_ISDIR(info.st_mode)
-                if expect_directory
-                else stat.S_ISREG(info.st_mode)
-            )
-
-            if (
-                not correct_type
-                or info.st_uid != _TRUSTED_UID
-                or info.st_mode & 0o022
-            ):
-                raise BackendError(
-                    "Untrusted Application Space payload."
-                )
 
     def verify_registration(self, app):
         """Verify a user-facing reference against its installed payload."""
@@ -121,6 +92,27 @@ class NordOSBackend(ApplicationBackend):
 
             with manifest.open("rb") as source:
                 installed = plistlib.load(source)
+
+            if (
+                payload.name.startswith("published-")
+                or "NordPublicationFormat" in installed
+            ):
+                from .publisher import verify_published
+                from .publication import PublicationError
+
+                try:
+                    verify_published(
+                        payload, owner=_TRUSTED_UID
+                    )
+                except (
+                    PublicationError, OSError, ValueError,
+                    TypeError, KeyError
+                ) as error:
+                    raise BackendError(
+                        "Published application integrity "
+                        "verification failed."
+                    ) from error
+
 
             execution = installed["TypewriterExecution"]
 
@@ -243,7 +235,225 @@ class NordOSBackend(ApplicationBackend):
 
 
 class LinuxBackend(ApplicationBackend):
-    pass
+    """Application adapter for independent Linux runtimes."""
+
+    SUPPORTED_RUNTIMES = ("Arch", "Debian")
+
+    def __init__(self, application_space, kernel_api=None):
+        self.kernel_api = (
+            kernel_api if kernel_api is not None else KernelAPI()
+        )
+
+        root = Path(application_space) / "Linux"
+        self.applications = root / "Applications"
+        self.runtimes = root / "System/Runtime"
+
+    @property
+    def available(self):
+        for runtime in self.SUPPORTED_RUNTIMES:
+            try:
+                self._verify_protected_path(
+                    self.runtimes / runtime,
+                    directory=True
+                )
+                return True
+            except (BackendError, OSError):
+                continue
+
+        return False
+
+    def verify_registration(self, app):
+        try:
+            payload = Path(app["payload"])
+
+            if (
+                not payload.is_absolute()
+                or payload.parent != self.applications
+            ):
+                raise BackendError(
+                    "Invalid Linux application location."
+                )
+
+            manifest = payload / "Contents/Info.plist"
+
+            self._verify_protected_path(manifest)
+
+            with manifest.open("rb") as stream:
+                installed = plistlib.load(stream)
+
+            execution = installed["TypewriterExecution"]
+            config = installed["NordLinuxRuntime"]
+
+            if (
+                installed["TypewriterID"] != app["id"]
+                or installed["NordOSPayload"] != str(payload)
+                or execution["environment"] != "linux"
+                or execution["architecture"] != app["architecture"]
+            ):
+                raise BackendError(
+                    "Linux application identity mismatch."
+                )
+
+            runtime = config["runtime"]
+            executable = Path(config["executable"])
+            arguments = config.get("arguments", [])
+
+            if runtime not in self.SUPPORTED_RUNTIMES:
+                raise BackendError(
+                    "Unsupported Linux runtime."
+                )
+
+            if (
+                not executable.is_absolute()
+                or ".." in executable.parts
+                or not isinstance(arguments, list)
+                or not all(
+                    isinstance(value, str) and "\\x00" not in value
+                    for value in arguments
+                )
+            ):
+                raise BackendError(
+                    "Invalid Linux execution configuration."
+                )
+
+            for flag in (
+                "graphical", "outbound", "nested_userns"
+            ):
+                if not isinstance(config.get(flag, False), bool):
+                    raise BackendError(
+                        "Invalid Linux runtime capability."
+                    )
+
+            root = self.runtimes / runtime
+
+            self._verify_protected_path(
+                root, directory=True
+            )
+
+            target = (
+                root / executable.relative_to("/")
+            ).resolve(strict=True)
+
+            if not target.is_relative_to(root):
+                raise BackendError(
+                    "Executable escapes Linux runtime."
+                )
+
+            self._verify_protected_path(target)
+
+            if not os.access(target, os.X_OK):
+                raise BackendError(
+                    "Linux executable unavailable."
+                )
+
+            return {
+                **app,
+                "name": installed["CFBundleDisplayName"],
+                "version": installed.get(
+                    "CFBundleShortVersionString", ""
+                ),
+                "runtime": runtime,
+                "executable": str(executable),
+                "arguments": tuple(arguments),
+                "graphical": config.get("graphical", False),
+                "outbound": config.get("outbound", False),
+                "nested_userns": config.get(
+                    "nested_userns", False
+                ),
+            }
+
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            raise BackendError(
+                "Linux application identity could not be verified."
+            ) from error
+
+    def launch(
+        self, app, document=None,
+        appliance=False, *, home=None, resource_access=False
+    ):
+        from .runtime import application_data
+
+        app = self.verify_registration(app)
+
+        if (
+            app["architecture"],
+            self.kernel_api.architecture()
+        ) != ("amd64", "amd64"):
+            raise BackendError(
+                "Unsupported application architecture."
+            )
+
+        if document is not None:
+            raise BackendError(
+                "Document connections are not implemented yet."
+            )
+
+        if appliance:
+            raise BackendError(
+                "Linux appliance execution is unsupported."
+            )
+
+        data = application_data(
+            Path(home) if home is not None else Path.home(),
+            app["id"]
+        )
+
+        from contextlib import nullcontext, ExitStack
+
+        if resource_access:
+            from .linux_resource_execution import (
+                LinuxResourceExecution
+            )
+
+            scope = LinuxResourceExecution(app["id"])
+        else:
+            scope = nullcontext()
+
+        with scope as execution, ExitStack() as stack:
+            options = (
+                execution.kernel_options()
+                if execution is not None else {}
+            )
+
+            if execution is not None and (app['graphical']):
+                from .wayland_execution import register_execution
+
+                connection = stack.enter_context(
+                    register_execution(execution.identity)
+                )
+
+                options["execution_wayland"] = (
+                    connection.endpoint
+                )
+
+                from .file_transfer import file_transfer_worker
+
+                stack.enter_context(
+                    file_transfer_worker(
+                        execution,
+                        connection,
+                        Path(home) if home is not None else Path.home()
+                    )
+                )
+
+            exit_code = self.kernel_api.execute_linux_runtime(
+                app["runtime"],
+                app["executable"],
+                data,
+                app["arguments"],
+                graphical=app["graphical"],
+                outbound=app["outbound"],
+                nested_userns=app["nested_userns"],
+                **options
+            )
+
+        return {
+            "application": app["id"],
+            "environment": "linux",
+            "runtime": app["runtime"],
+            "state": "exited",
+            "exit_code": exit_code,
+        }
 
 
 class WindowsBackend(ApplicationBackend):
@@ -257,7 +467,7 @@ class MacOSBackend(ApplicationBackend):
 def create_backends(application_space):
     return {
         "nordos": NordOSBackend(application_space),
-        "linux": LinuxBackend(),
+        "linux": LinuxBackend(application_space),
         "windows": WindowsBackend(),
         "macos": MacOSBackend()
     }

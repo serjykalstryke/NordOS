@@ -1,4 +1,5 @@
 import os
+import json
 import plistlib
 import tempfile
 import unittest
@@ -173,6 +174,23 @@ class ApplicationIdentityTest(unittest.TestCase):
         )
 
         self.assertEqual(self.api.applications(), {})
+
+
+    def test_native_nord_pointer(self):
+        self.reference.unlink()
+
+        pointer = self.home / "Applications/Test.nord"
+
+        pointer.write_text(json.dumps({
+            "format": 1,
+            "application": "test.application"
+        }))
+
+        app = self.api.information("test.application")
+
+        self.assertEqual(app["reference"], str(pointer))
+        self.assertEqual(app["environment"], "nordos")
+        self.assertEqual(app["name"], "Trusted Application")
 
 
 if __name__ == "__main__":

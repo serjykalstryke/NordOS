@@ -23,7 +23,10 @@ int main(int argc, char** argv)
     const bool exporting =
         operation == "documents.export_text";
 
-    if (!exporting &&
+    const bool sharing =
+        operation == "resources.share";
+
+    if (!exporting && !sharing &&
         operation != "documents.folders")
         return 2;
 
@@ -38,6 +41,7 @@ int main(int argc, char** argv)
     window.setSkipTaskbar(true);
 
     bool allowed = false;
+    int decision = 1;
 
     auto content = std::make_unique<ui::Column>();
 
@@ -47,9 +51,11 @@ int main(int argc, char** argv)
     const ui::LayoutHints fill{.fillWidth = true};
 
     auto* heading = content->addChild<ui::Label>(
-        exporting
-            ? "Allow document export?"
-            : "Allow directory access?"
+        sharing
+            ? "Share this file?"
+            : exporting
+                ? "Allow document export?"
+                : "Allow directory access?"
     );
 
     heading->setWeight(600);
@@ -64,7 +70,9 @@ int main(int argc, char** argv)
     requester->setLayoutHints(fill);
 
     auto* explanation = content->addChild<ui::Label>(
-        exporting
+        sharing
+            ? "Choose how this application may access your file."
+            : exporting
             ? "The application wants to create a copy "
               "of a document in your personal files."
             : "The application wants to list folders "
@@ -81,7 +89,7 @@ int main(int argc, char** argv)
     location->setWrap(true);
     location->setLayoutHints(fill);
 
-    if (exporting) {
+    if (exporting || sharing) {
         auto* name = content->addChild<ui::Label>(
             "Document: " + filename
         );
@@ -91,7 +99,10 @@ int main(int argc, char** argv)
     }
 
     auto* note = content->addChild<ui::Label>(
-        "This permission applies only to this request."
+        sharing
+            ? "Share once is read-only until the application closes. "
+              "Connections persist until revoked."
+            : "This permission applies only to this request."
     );
 
     note->setWrap(true);
@@ -106,7 +117,7 @@ int main(int argc, char** argv)
     );
 
     auto* allow = actions->addChild<ui::DialogButton>(
-        "Allow once", true
+        sharing ? "Share once" : "Allow once", true
     );
 
     deny->onClicked = [&] {
@@ -115,8 +126,25 @@ int main(int argc, char** argv)
 
     allow->onClicked = [&] {
         allowed = true;
+        decision = 0;
         app.quit(0);
     };
+
+    if (sharing) {
+        auto addConnectionChoice = [&](const std::string& label, int code) {
+            auto* button = content->addChild<ui::DialogButton>(label);
+
+            button->onClicked = [&, code] {
+                decision = code;
+                app.quit(code);
+            };
+        };
+
+        addConnectionChoice("Connect file — read only", 3);
+        addConnectionChoice("Connect file — read and write", 4);
+        addConnectionChoice("Connect containing folder — read only", 5);
+        addConnectionChoice("Connect containing folder — read and write", 6);
+    }
 
     window.onCloseRequested = [&] {
         app.quit(1);
@@ -136,6 +164,9 @@ int main(int argc, char** argv)
     window.activate();
 
     const int result = app.run();
+
+    if (sharing)
+        return decision;
 
     return allowed && result == 0 ? 0 : 1;
 }

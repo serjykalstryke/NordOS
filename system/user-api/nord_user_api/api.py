@@ -1,6 +1,9 @@
 """NordOS User API, version 1 prototype."""
 
 import os
+import json
+import re
+import stat
 import plistlib
 from pathlib import Path
 
@@ -9,7 +12,13 @@ from .backends import (
     ISOLATED_PROFILES,
     create_backends,
 )
+from .catalog import installed_applications
 from .documents import Documents
+
+from .trust import (
+    TrustError,
+    assert_application_caller,
+)
 from .permissions import PermissionRequest, PermissionDenied, deny
 
 
@@ -31,12 +40,90 @@ class UserAPI:
         self.documents = Documents(self.home)
         self.authorizer = authorizer if authorizer is not None else deny
 
+    def installed_applications(self):
+        return installed_applications(self.backends)
+
+    def _resolve_pointer(self, pointer, category, catalog=None):
+        """Resolve a non-executable User Space application pointer."""
+
+        try:
+            fd = os.open(
+                pointer,
+                os.O_RDONLY
+                | os.O_NOFOLLOW
+                | os.O_NONBLOCK
+                | os.O_CLOEXEC
+            )
+
+            with os.fdopen(fd, "rb") as stream:
+                if not stat.S_ISREG(
+                    os.fstat(stream.fileno()).st_mode
+                ):
+                    return None
+
+                raw = stream.read(4097)
+
+            if len(raw) > 4096:
+                return None
+
+            data = json.loads(raw)
+
+            if (
+                not isinstance(data, dict)
+                or set(data) != {"format", "application"}
+                or type(data["format"]) is not int
+                or data["format"] != 1
+            ):
+                return None
+
+            identifier = data["application"]
+
+            if (
+                not isinstance(identifier, str)
+                or not re.fullmatch(
+                    r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}",
+                    identifier
+                )
+            ):
+                return None
+
+        except (OSError, ValueError, TypeError):
+            return None
+
+        if catalog is None:
+            catalog = self.installed_applications()
+
+        record = catalog.get(identifier)
+
+        if record is None:
+            return None
+
+        return {
+            **record,
+            "category": category,
+            "reference": str(pointer)
+        }
+
     def applications(self):
         registered = {}
+        catalog = self.installed_applications()
 
         for category in ("Applications", "Games"):
             directory = self.home / category
 
+            for pointer in sorted(directory.glob("*.nord")):
+                app = self._resolve_pointer(pointer, category, catalog)
+
+                if app is None:
+                    continue
+
+                if app["id"] in registered:
+
+                    continue
+
+                registered[app["id"]] = app
+
+            # Legacy TypewriterOS reference compatibility.
             for bundle in sorted(directory.glob("*.app")):
                 manifest = bundle / "Contents/Info.plist"
 
@@ -64,7 +151,7 @@ class UserAPI:
 
                 backend = self.backends.get(environment)
 
-                if environment == "nordos":
+                if environment in ("nordos", "linux"):
                     try:
                         app = backend.verify_registration(app)
                     except BackendError:
@@ -76,9 +163,8 @@ class UserAPI:
                 )
 
                 if app["id"] in registered:
-                    raise APIError(
-                        f"Duplicate application ID: {app['id']}"
-                    )
+
+                    continue
 
                 registered[app["id"]] = app
 
@@ -97,12 +183,25 @@ class UserAPI:
     def launch(self, application_id, document=None,
                appliance=False):
 
+        try:
+            assert_application_caller()
+        except TrustError as error:
+            raise APIError(str(error)) from error
+
         app = self.information(application_id)
         backend = self.backends.get(app["environment"])
 
         if backend is None or not backend.available:
             raise APIError(
                 f"Runtime unavailable: {app['environment']}"
+            )
+
+        if app["environment"] == "linux":
+            return backend.launch(
+                app,
+                document=document,
+                appliance=appliance,
+                home=self.home, resource_access=(app["id"] == "chatgpt")
             )
 
         if app.get("runtime_profile") in ISOLATED_PROFILES:

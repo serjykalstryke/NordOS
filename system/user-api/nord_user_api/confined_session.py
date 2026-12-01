@@ -55,6 +55,19 @@ class SessionBroker:
         self._user_api = user_api
         self._application_id = application_id
 
+        from .resource_grants import ExecutionIdentity
+
+        self._execution_identity = (
+            ExecutionIdentity.create(application_id)
+        )
+
+    @property
+    def execution_identity(self):
+        """Trusted host-side identity of this execution."""
+
+        return self._execution_identity
+
+
     def handle(self, message, *, max_bytes=MAX_MESSAGE_BYTES):
         if len(message) > max_bytes:
             return failure("Request too large.")
