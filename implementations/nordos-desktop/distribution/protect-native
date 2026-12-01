@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+test "$(id -u)" = 0
+test "$#" = 1
+
+ROOT="$(realpath "$1")"
+
+test "$ROOT" != /
+test -d "$ROOT/ApplicationSpace/NordOS"
+grep -qx 'ID=nordos' "$ROOT/etc/os-release"
+
+echo "=== Restrict PackageKit authorization ==="
+
+install -d -m755 "$ROOT/etc/polkit-1/rules.d"
+
+cat > "$ROOT/etc/polkit-1/rules.d/00-nord-native-protection.rules" <<'RULE'
+polkit.addRule(function(action, subject) {
+    if (action.id.indexOf("org.freedesktop.packagekit.") === 0) {
+        return polkit.Result.NO;
+    }
+});
+RULE
+
+chmod 644 \
+    "$ROOT/etc/polkit-1/rules.d/00-nord-native-protection.rules"
+
+echo "=== Disable automatic native package transactions ==="
+
+systemctl --root="$ROOT" mask \
+    packagekit.service \
+    apt-daily-upgrade.timer \
+    apt-daily-upgrade.service
+
+install -d -m755 "$ROOT/etc/apt/apt.conf.d"
+
+cat > "$ROOT/etc/apt/apt.conf.d/99nord-native-protection" <<'APT'
+APT::Periodic::Enable "0";
+APT::Periodic::Unattended-Upgrade "0";
+APT
+
+echo "=== Restrict App Center to preview mode ==="
+
+python3 - "$ROOT" <<'PY'
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+
+files = subprocess.check_output(
+    ["chroot", str(root), "dpkg-query",
+     "-L", "cutefish-app-center"],
+    text=True
+).splitlines()
+
+updated = 0
+
+for name in files:
+    if not (
+        name.startswith("/usr/share/applications/")
+        and name.endswith(".desktop")
+    ):
+        continue
+
+    path = root / name.lstrip("/")
+    lines = path.read_text().splitlines()
+
+    for index, line in enumerate(lines):
+        if not line.startswith("Exec="):
+            continue
+
+        arguments = shlex.split(line[5:])
+
+        if (
+            arguments
+            and Path(arguments[0]).name
+                == "cutefish-app-center"
+        ):
+            lines[index] = (
+                "Exec=/usr/bin/cutefish-app-center --preview"
+            )
+            updated += 1
+
+    path.write_text("\n".join(lines) + "\n")
+
+if not updated:
+    raise RuntimeError(
+        "App Center desktop entry could not be identified."
+    )
+
+print(f"Restricted {updated} desktop launch entries.")
+PY
+
+echo "=== Disable inherited update monitor ==="
+
+install -d -m755 "$ROOT/etc/xdg/autostart"
+
+cat > "$ROOT/etc/xdg/autostart/org.cutefish.AppCenter.UpdateMonitor.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=App Center Update Monitor
+Hidden=true
+DESKTOP
+
+echo "=== Verify native protection ==="
+
+for unit in \
+    packagekit.service \
+    apt-daily-upgrade.timer \
+    apt-daily-upgrade.service
+do
+    test "$(readlink "$ROOT/etc/systemd/system/$unit")" = /dev/null
+    echo "PASS: $unit masked"
+done
+
+chroot "$ROOT" apt-config dump |
+    grep -E '^APT::Periodic::(Enable|Unattended-Upgrade) '
+
+echo "NATIVE PACKAGE PROTECTION CONFIGURED"

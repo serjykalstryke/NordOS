@@ -5,6 +5,11 @@ import json
 
 from pathlib import Path
 from nord_kernel_api import KernelAPI
+from nord_kernel_api.adapters.physical_storage import (
+    installation_mode,
+    validate_mode_environment,
+    authorized_nvme_disk,
+)
 
 LIVE_MEDIUM = Path("/run/live/medium")
 LIVE_ROOT = Path("/run/live/rootfs/filesystem.squashfs")
@@ -97,3 +102,31 @@ def installation_disks(kernel=None):
         kernel.storage_devices(),
         medium_id
     )
+
+
+
+def authorized_installation_disks(kernel=None):
+    kernel = kernel or KernelAPI()
+
+    mode = installation_mode(kernel)
+
+    if mode is None:
+        return []
+
+    validate_mode_environment(mode)
+
+    candidates = installation_disks(kernel)
+
+    if mode == "virtio-test":
+        return [
+            disk for disk in candidates
+            if disk["serial"] == "NORDOS-INSTALL-TEST"
+            and disk["path"] == "/dev/vda"
+        ]
+
+    approved = authorized_nvme_disk(kernel, mode)
+
+    return [
+        disk for disk in candidates
+        if disk["fingerprint"] == fingerprint(approved)
+    ]

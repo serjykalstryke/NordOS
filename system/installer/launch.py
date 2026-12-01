@@ -13,7 +13,7 @@ sys.path.insert(
     "/ApplicationSpace/NordOS/System/Services/nord-installer"
 )
 
-from storage import installation_disks
+from storage import authorized_installation_disks
 from nord_kernel_api import KernelAPI
 
 
@@ -23,26 +23,26 @@ def main():
 
     kernel = KernelAPI()
 
-    # During this milestone, only advertise VM test destinations.
-    if kernel.boot_option("nord.install-test") == "1":
-        devices = installation_disks(kernel)
+    try:
+        devices = authorized_installation_disks(kernel)
+    except (RuntimeError, OSError, ValueError) as error:
+        print(
+            f"Installation destination unavailable: {error}",
+            file=sys.stderr
+        )
+        devices = []
 
-        for disk in devices:
-            if (
-                disk["serial"] != "NORDOS-INSTALL-TEST"
-                or disk["path"] != "/dev/vda"
-            ):
-                continue
+    for disk in devices:
+        size = disk["size_bytes"] / 1024**3
 
-            size = disk["size_bytes"] / 1024**3
-
-            args.extend([
-                "--disk",
-                disk["id"],
-                disk["path"],
-                f'{disk["model"]} - {size:.1f} GiB',
-                disk["fingerprint"],
-            ])
+        args.extend([
+            "--disk",
+            disk["id"],
+            disk["path"],
+            f'{disk["model"]} - {size:.1f} GiB'
+            f' - Serial: {disk["serial"]}',
+            disk["fingerprint"],
+        ])
 
     os.execv(executable, args)
 

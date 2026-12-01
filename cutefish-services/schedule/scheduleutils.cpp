@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include "scheduleutils.h"
+#include "schedulebase.h"
 
 #include "base/file.h"
 #include "base/strings.h"
@@ -28,10 +29,10 @@ static std::optional<double> parseAngle(std::string_view text, size_t degreeDigi
     const std::string_view digits = text.substr(1);
     if (digits.size() != degreeDigits + 2 && digits.size() != degreeDigits + 4)
         return std::nullopt;
-    const auto degrees = cutefish::base::strings::toNumber<int>(digits.substr(0, degreeDigits));
-    const auto minutes = cutefish::base::strings::toNumber<int>(digits.substr(degreeDigits, 2));
+    const auto degrees = ScheduleBase::strings::toNumber<int>(digits.substr(0, degreeDigits));
+    const auto minutes = ScheduleBase::strings::toNumber<int>(digits.substr(degreeDigits, 2));
     const auto seconds = digits.size() > degreeDigits + 2
-            ? cutefish::base::strings::toNumber<int>(digits.substr(degreeDigits + 2))
+            ? ScheduleBase::strings::toNumber<int>(digits.substr(degreeDigits + 2))
             : std::optional<int>(0);
     if (!degrees || !minutes || !seconds)
         return std::nullopt;
@@ -163,15 +164,15 @@ std::optional<Coordinates> zoneCoordinates(const std::string &zoneId,
     if (zoneId.empty())
         return std::nullopt;
     for (const std::string &path : tables) {
-        const std::optional<std::string> contents = cutefish::base::file::read(path);
+        const std::optional<std::string> contents = ScheduleBase::file::read(path);
         if (!contents)
             continue;
-        for (const std::string_view rawLine : cutefish::base::strings::splitViews(*contents, '\n')) {
-            const std::string_view line = cutefish::base::strings::trimmed(rawLine);
+        for (const std::string_view rawLine : ScheduleBase::strings::splitViews(*contents, '\n')) {
+            const std::string_view line = ScheduleBase::strings::trimmed(rawLine);
             if (line.empty() || line.front() == '#')
                 continue;
             // Country codes, coordinates, zone, comment.
-            const std::vector<std::string_view> fields = cutefish::base::strings::splitViews(line, '\t');
+            const std::vector<std::string_view> fields = ScheduleBase::strings::splitViews(line, '\t');
             if (fields.size() < 3 || fields[2] != zoneId)
                 continue;
             const std::string_view iso = fields[1];

@@ -6,7 +6,7 @@
 #include <algorithm>
 
 using namespace std::chrono_literals;
-using namespace cutefish::base;
+using namespace ScheduleBase;
 using ScheduleUtils::DateTime;
 
 // kManualAnimationDuration and kAutomaticAnimationDuration.

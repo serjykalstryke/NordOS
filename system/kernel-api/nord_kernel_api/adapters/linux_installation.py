@@ -3,6 +3,7 @@
 Restricted to disposable QEMU/KVM installation targets.
 """
 
+import configparser
 import os
 from contextlib import contextmanager
 import re
@@ -15,6 +16,12 @@ import time
 from pathlib import Path
 
 from .linux import LinuxKernelAdapter
+from .physical_storage import (
+    installation_mode,
+    validate_mode_environment,
+    authorized_nvme_disk,
+    hardware_identity,
+)
 
 LIVE_ROOT = Path("/run/live/rootfs/filesystem.squashfs")
 LIVE_MEDIUM = Path("/run/live/medium")
@@ -125,23 +132,16 @@ def validate_environment():
             "Installation requires authorized privileges."
         )
 
-    virtualization = output(
-        "/usr/bin/systemd-detect-virt", "--vm"
-    )
-
-    if virtualization not in ("qemu", "kvm"):
-        raise RuntimeError(
-            "Physical installation is not enabled."
-        )
+    mode = installation_mode(kernel)
+    validate_mode_environment(mode)
 
     if (
         not kernel.uefi_booted()
         or kernel.boot_option("boot") != "live"
-        or kernel.boot_option("nord.install-test") != "1"
         or not kernel.is_mountpoint(LIVE_ROOT)
     ):
         raise RuntimeError(
-            "Boot the NordOS UEFI installation test image."
+            "Boot an authorized NordOS UEFI installation image."
         )
 
     filesystem = output(
@@ -266,16 +266,21 @@ def configure_account(target, username, hostname, password):
 
     hosts.write_text("\n".join(lines) + "\n")
 
-    config = target / "etc/cutefish-dm.conf"
+    # Remove live-only automatic login configuration.
+    path = target / "etc/cutefish-dm.conf"
 
-    if config.is_file():
-        config.write_text(
-            config.read_text().replace(
-                "User=developer\n",
-                f"User={username}\n"
-            )
-        )
+    if path.is_file():
+        config = configparser.ConfigParser(interpolation=None)
+        config.optionxform = str
+        config.read(path)
 
+        config.remove_section("Autologin")
+
+        if config.sections() or config.defaults():
+            with path.open("w") as file:
+                config.write(file, space_around_delimiters=False)
+        else:
+            path.unlink()
 
 
 @contextmanager
@@ -315,11 +320,26 @@ def install_preview_system(
                 raise RuntimeError("Username is reserved.")
 
     # Recheck the actual destination immediately before writing.
-    disk = validate_test_disk(
-        kernel.storage_devices(),
-        kernel.mounted_device_id(LIVE_MEDIUM),
-        expected
-    )
+    mode = installation_mode(kernel)
+
+    if mode == "virtio-test":
+        disk = validate_test_disk(
+            kernel.storage_devices(),
+            kernel.mounted_device_id(LIVE_MEDIUM),
+            expected
+        )
+    else:
+        disk = authorized_nvme_disk(kernel, mode)
+
+        if (
+            disk["id"] != expected["id"]
+            or disk["path"] != expected["path"]
+            or hardware_identity(disk)
+                != hardware_identity(expected)
+        ):
+            raise RuntimeError(
+                "Authorized NVMe destination changed."
+            )
 
     path = disk["path"]
     info = os.stat(path)
@@ -335,15 +355,21 @@ def install_preview_system(
     ):
         raise RuntimeError("Block device identity changed.")
 
-    holders = Path("/sys/dev/block", actual_id, "holders")
+    for node in descendants(disk):
+        holders = Path(
+            "/sys/dev/block", node["id"], "holders"
+        )
 
-    if not holders.is_dir() or any(holders.iterdir()):
-        raise RuntimeError("Destination is in use.")
+        if not holders.is_dir() or any(holders.iterdir()):
+            raise RuntimeError(
+                "Destination or partition is in use."
+            )
 
-    progress("Preparing the virtual installation disk")
+    progress("Preparing the authorized installation disk")
 
     run(
         "sfdisk",
+        "--lock=yes",
         "--wipe", "always",
         "--wipe-partitions", "always",
         path,
@@ -406,7 +432,10 @@ def install_preview_system(
             # Remove live-only installation authorization.
             for relative in (
                 "etc/sudoers.d/nord-installer-test",
+                "etc/nordos/installer-target.json",
                 "usr/local/bin/nord-installer-launch",
+                "usr/local/bin/nord-installer-autostart",
+                "etc/xdg/autostart/nord-installer.desktop",
                 "usr/local/bin/nord-installation-request",
             ):
                 (target / relative).unlink(missing_ok=True)

@@ -54,7 +54,7 @@ install -m644 \
     "$SOURCE/system/kernel-api/nord_kernel_api/api.py" \
     "$ROOT$KERNEL/api.py"
 
-for file in linux.py linux_installation.py; do
+for file in linux.py linux_installation.py physical_storage.py; do
     install -m644 \
         "$SOURCE/system/kernel-api/nord_kernel_api/adapters/$file" \
         "$ROOT$KERNEL/adapters/$file"
@@ -83,6 +83,97 @@ WRAPPER
 chmod 755 \
     "$ROOT/usr/local/bin/nord-installation-request" \
     "$ROOT/usr/local/bin/nord-installer-launch"
+
+echo "=== Configure automatic live installer startup ==="
+
+cat > "$ROOT/usr/local/bin/nord-installer-autostart" <<'AUTOSTART'
+#!/bin/sh
+set -eu
+
+# Never launch the installer automatically on an installed system.
+case " $(cat /proc/cmdline) " in
+    *" boot=live "*) ;;
+    *) exit 0 ;;
+esac
+
+mountpoint -q /run/live/rootfs/filesystem.squashfs || exit 0
+
+exec /usr/local/bin/nord-installer-launch
+AUTOSTART
+
+chmod 755 "$ROOT/usr/local/bin/nord-installer-autostart"
+
+install -d -m755 "$ROOT/etc/xdg/autostart"
+
+cat > "$ROOT/etc/xdg/autostart/nord-installer.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=Nord Installer
+Exec=/usr/local/bin/nord-installer-autostart
+TryExec=/usr/local/bin/nord-installer-autostart
+Terminal=false
+NoDisplay=true
+DESKTOP
+
+echo "=== Configure passwordless live login ==="
+
+python3 - "$ROOT" <<'AUTOLOGIN'
+from pathlib import Path
+import configparser
+import shlex
+import sys
+
+root = Path(sys.argv[1])
+sessions = set()
+
+for directory in (
+    "usr/share/wayland-sessions",
+    "usr/share/xsessions"
+):
+    for desktop in (root / directory).glob("*.desktop"):
+        config = configparser.ConfigParser(interpolation=None)
+        config.read(desktop)
+
+        command = config.get(
+            "Desktop Entry", "Exec", fallback=""
+        )
+
+        print(f"Session: {desktop.stem}: {command}")
+
+        if any(
+            Path(token).name == "cutefish-wayland-session"
+            for token in shlex.split(command)
+        ):
+            sessions.add(desktop.stem)
+
+if len(sessions) != 1:
+    raise RuntimeError(
+        f"Cannot uniquely identify NordOS session: {sessions}"
+    )
+
+session = sessions.pop()
+
+path = root / "etc/cutefish-dm.conf"
+
+config = configparser.ConfigParser(interpolation=None)
+config.optionxform = str
+
+if path.exists():
+    config.read(path)
+
+config.remove_section("Autologin")
+
+config["Autologin"] = {
+    "User": "developer",
+    "Session": session,
+    "Relogin": "false"
+}
+
+with path.open("w") as file:
+    config.write(file, space_around_delimiters=False)
+
+print(f"Automatic live login configured: {session}")
+AUTOLOGIN
 
 echo "=== Configure live-session authorization ==="
 

@@ -16,7 +16,7 @@ sys.path.insert(
 )
 
 from nord_kernel_api import KernelAPI
-from storage import installation_disks
+from storage import authorized_installation_disks
 
 
 def progress(message):
@@ -43,7 +43,7 @@ def main():
 
         disk = next(
             (
-                d for d in installation_disks(kernel)
+                d for d in authorized_installation_disks(kernel)
                 if d["id"] == disk_id
                 and d["fingerprint"] == fingerprint
             ),

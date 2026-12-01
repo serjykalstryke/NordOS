@@ -16,6 +16,7 @@
 #include "base/timer.h"
 
 #include "scheduleutils.h"
+#include "schedulebase.h"
 
 // A feature that turns on and off on a schedule: from sunset to sunrise, or
 // between custom times. Modelled on Ash's ScheduledFeature: where the schedule
@@ -44,7 +45,7 @@ public:
         std::string customEnd;
     };
 
-    ScheduledFeature(const Keys &keys, cutefish::base::Settings &settings, Clock clock);
+    ScheduledFeature(const Keys &keys, ScheduleBase::Settings &settings, Clock clock);
     virtual ~ScheduledFeature();
 
     ScheduledFeature(const ScheduledFeature &) = delete;
@@ -82,12 +83,12 @@ public:
     void setCustomStart(int minutes);
     void setCustomEnd(int minutes);
 
-    cutefish::base::Signal<bool> enabledChanged;
-    cutefish::base::Signal<int> scheduleChanged;
-    cutefish::base::Signal<int> customStartChanged;
-    cutefish::base::Signal<int> customEndChanged;
-    cutefish::base::Signal<int> sunsetChanged;
-    cutefish::base::Signal<int> sunriseChanged;
+    ScheduleBase::Signal<bool> enabledChanged;
+    ScheduleBase::Signal<int> scheduleChanged;
+    ScheduleBase::Signal<int> customStartChanged;
+    ScheduleBase::Signal<int> customEndChanged;
+    ScheduleBase::Signal<int> sunsetChanged;
+    ScheduleBase::Signal<int> sunriseChanged;
 
 protected:
     // Shows a change of enabled() over `duration`: a second when the user or a
@@ -101,7 +102,7 @@ protected:
         m_settings.sync();
     }
 
-    cutefish::base::Settings &m_settings;
+    ScheduleBase::Settings &m_settings;
 
 private:
     // ScheduledFeature::RefreshReason.
@@ -118,7 +119,7 @@ private:
     std::string key(const std::string &name) const { return m_keys.group + '/' + name; }
 
     void onPrepareForSleep(bool sleeping);
-    void onTimeDateChanged(const cutefish::base::dbus::VariantMap &changed,
+    void onTimeDateChanged(const ScheduleBase::dbus::VariantMap &changed,
                            const std::vector<std::string> &invalidated);
     void refresh(Reason reason);
     // Applies the schedule once its next turn has come; until then a manual
@@ -132,7 +133,7 @@ private:
 
     const Keys m_keys;
     Clock m_clock;
-    cutefish::base::Timer m_timer;
+    ScheduleBase::Timer m_timer;
     ScheduleUtils::DateTime m_next;
     bool m_enabled = false;
     int m_schedule = Never;
@@ -142,8 +143,8 @@ private:
     int m_sunrise = 6 * 60;
     std::string m_zone;
     std::optional<ScheduleUtils::Coordinates> m_coordinates;
-    cutefish::base::dbus::Match m_prepareForSleep;
-    cutefish::base::dbus::Match m_timeDateChanged;
+    ScheduleBase::dbus::Match m_prepareForSleep;
+    ScheduleBase::dbus::Match m_timeDateChanged;
 };
 
 #endif // SCHEDULEDFEATURE_H

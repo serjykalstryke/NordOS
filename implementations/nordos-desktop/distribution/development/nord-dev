@@ -1,0 +1,39 @@
+#!/bin/bash
+set -e
+
+BASE="/ApplicationSpace/NordOS/Development"
+
+TC="$BASE/Toolchain/usr"
+SDK="$BASE/SDKs/usr"
+TOOLS="$BASE/Tools/usr"
+
+export NORD_DEVELOPMENT_ROOT="$BASE"
+export NORD_TOOLCHAIN_ROOT="$TC"
+export NORD_SDK_ROOT="$SDK"
+
+export PATH="$BASE/Tools/bin:$TC/bin:$TOOLS/bin:/usr/local/bin:/usr/bin:/bin"
+
+export CC="$TC/bin/gcc"
+export CXX="$TC/bin/g++"
+
+export CMAKE_PREFIX_PATH="$SDK:$TC"
+export PKG_CONFIG_PATH="$SDK/lib/pkgconfig:$SDK/share/pkgconfig"
+
+export GIT_EXEC_PATH="$TOOLS/lib/git-core"
+
+unset LD_LIBRARY_PATH LD_PRELOAD
+unset CPATH CPLUS_INCLUDE_PATH C_INCLUDE_PATH
+unset LIBRARY_PATH GCC_EXEC_PREFIX COMPILER_PATH
+
+if [[ $# -gt 0 ]]; then
+    exec "$@"
+fi
+
+export PS1="[Nord Development] \u@\h:\w\$ "
+
+echo "NordOS Native Development Environment"
+echo "Toolchain: $TC"
+echo "SDK: $SDK"
+echo
+
+exec /bin/bash --noprofile --norc -i
