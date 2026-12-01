@@ -25,6 +25,55 @@ unset LD_LIBRARY_PATH LD_PRELOAD
 unset CPATH CPLUS_INCLUDE_PATH C_INCLUDE_PATH
 unset LIBRARY_PATH GCC_EXEC_PREFIX COMPILER_PATH
 
+PROFILE=native
+
+if [[ "${1:-}" == "--profile" ]]; then
+    if [[ $# -lt 2 ]]; then
+        echo "Usage: nord-dev --profile native|legacy [command]"
+        exit 2
+    fi
+
+    PROFILE="$2"
+    shift 2
+fi
+
+case "$PROFILE" in
+    native|legacy) ;;
+    *)
+        echo "Unknown SDK profile: $PROFILE"
+        exit 2
+        ;;
+esac
+
+unset FONTCONFIG_FILE FONTCONFIG_PATH CUTEFISH_SDK
+
+if [[ -f "$BASE/SDKs/activate-profile.sh" ]]; then
+    source "$BASE/SDKs/activate-profile.sh" "$PROFILE"
+
+    test -d "$NORD_SDK_PREFIX"
+
+    # Preserve the existing SDK variable contract.
+    export NORD_SDK_SYSROOT="$NORD_SDK_ROOT"
+    export NORD_SDK_ROOT="$NORD_SDK_PREFIX"
+
+    export CMAKE_PREFIX_PATH="$NORD_SDK_PREFIX:$TC"
+
+    SDK="$NORD_SDK_PREFIX"
+
+    if [[ "$PROFILE" == legacy ]]; then
+        export CUTEFISH_SDK="$SDK"
+    fi
+elif [[ "$PROFILE" == legacy ]]; then
+    echo "Legacy SDK profile is not provisioned."
+    exit 1
+else
+    export NORD_BUILD_PROFILE=Native
+fi
+
+if [[ "${1:-}" == "--" ]]; then
+    shift
+fi
+
 if [[ $# -gt 0 ]]; then
     exec "$@"
 fi
