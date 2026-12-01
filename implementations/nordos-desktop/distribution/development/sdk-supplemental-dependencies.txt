@@ -1,0 +1,19 @@
+# Nord SDK bootstrap dependencies
+# Debian archives are the current binary source, not
+# the permanent NordOS package format.
+
+[Native]
+libxcursor-dev
+libxfixes-dev
+libxrender-dev
+libcrypt-dev
+libsqlite3-dev
+
+[LegacyCutefish]
+libsqlite3-dev
+libavcodec-dev
+libavformat-dev
+libavutil-dev
+libswscale-dev
+libswresample-dev
+libva-dev
