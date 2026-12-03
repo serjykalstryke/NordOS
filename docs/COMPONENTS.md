@@ -53,9 +53,9 @@ organization. Independent repositories have not yet been established.
 
 | Project | Responsibility |
 | --- | --- |
-| NordPackaging | Build, compose and publish versioned software distributions |
-| NordPackageManager | Package identities, dependency resolution, installation and removal |
-| NordUpdateService | Coordinated application, subsystem and operating-system updates and recovery |
+| Forge (proposed: NordForge) | Build, compose and publish versioned software distributions |
+| Thor (NordThor) | Package identities, dependency resolution, installation and removal |
+| Heimdall (NordHeimdall) | Coordinated application, subsystem and operating-system updates and recovery |
 
 Nord Software Center will consume the appropriate software
 management service interfaces rather than maintain its own
@@ -65,6 +65,7 @@ independent privileged installation architecture.
 
 | Project | Responsibility | Status |
 | --- | --- | --- |
+| Bifrost (proposed: NordBifrost) | Unified subsystem management | Planned |
 | NordLinuxSubsystem | Managed Linux application execution environments | Existing compatibility runtime foundation; independent project planned |
 | NordWindowsSubsystem | Managed Windows application compatibility | Planned |
 | NordDarwinSubsystem | Managed macOS application compatibility | Planned |
@@ -141,3 +142,7 @@ and its [component revisions](milestones/0.1.0-components.tsv).
 
 This inventory describes project organization. It is not a
 complete build manifest or an exhaustive dependency graph.
+
+## Architecture specifications
+
+See the [Nord architecture specifications](architecture/README.md).

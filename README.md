@@ -294,6 +294,8 @@ will develop independently according to the needs of NordOS.
 
 ## Documentation
 
+- [Nord architecture specifications](docs/architecture/README.md)
+
 - [Current Nord Software project inventory](docs/COMPONENTS.md)
 
 - [Native development milestone](docs/milestones/0.1.0-native-development.md)

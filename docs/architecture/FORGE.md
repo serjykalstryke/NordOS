@@ -1,0 +1,90 @@
+# Forge: The Nord Build and Distribution System
+
+Proposed repository identity: NordForge
+Proposed command-line identity: forge
+
+## Purpose
+
+Forge provides consistent software build, packaging and
+distribution infrastructure for Nord Software.
+
+It coordinates existing build systems rather than require
+replacement of compilers and application build tools.
+
+## Responsibilities
+
+- Prepare managed and isolated build environments.
+- Resolve build-time dependencies.
+- Coordinate compilation and testing.
+- Produce compliant Nord packages.
+- Validate package metadata and payloads.
+- Integrate artifact signing.
+- Publish versioned software artifacts.
+- Assemble validated system compositions.
+- Produce operating-system installation images.
+
+## Platform awareness
+
+Forge consumes the Nord Platform Contract.
+
+Generated software artifacts declare their target
+execution environments, dependencies, permitted installation
+requirements and compatibility constraints.
+
+Thor enforces the applicable contracts during installation.
+
+## Development profiles
+
+Proposed profiles include:
+
+- native: NordOS native applications.
+- linux: Linux application targets.
+- windows: Windows application targets.
+- darwin: macOS application targets.
+- system: NordOS system infrastructure.
+
+Profiles build upon the existing managed SDK concept.
+
+Forge may coordinate platform-specific toolchains and
+build hosts as required by the selected target.
+
+## Product compositions
+
+Forge provides shared distribution infrastructure for
+NordOS and TypewriterOS.
+
+TypewriterOS is intended to become a dedicated writing
+operating-system composition rather than maintain an
+unnecessarily independent distribution toolchain.
+
+The same infrastructure may support future Nord Software
+operating-system products.
+
+## Proposed command interface
+
+    forge init
+    forge configure
+    forge build
+    forge test
+    forge package
+    forge validate
+    forge sign
+    forge publish
+    forge compose nordos
+    forge image nordos
+
+## Integration
+
+Forge produces software and system compositions.
+
+Thor installs and manages software packages.
+
+Bifrost manages compatibility execution environments.
+
+Heimdall coordinates system maintenance and recovery.
+
+## Implementation neutrality
+
+The implementation language, archive technology, build
+isolation mechanism and artifact hosting infrastructure
+remain undecided.
