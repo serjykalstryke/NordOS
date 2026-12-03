@@ -21,7 +21,7 @@
 #include "softwareupdate/softwareupdate.h"
 #include "support/wait.h"
 
-using namespace cutefish::base;
+using namespace nord::base;
 using namespace std::chrono_literals;
 
 static const char kPackageKit[] = "org.freedesktop.PackageKit";

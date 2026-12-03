@@ -12,7 +12,7 @@
 #include "base/dbus.h"
 #include "base/signal.h"
 
-namespace cutefish::ui {
+namespace nord::ui {
 class Label;
 class TextArea;
 class View;
@@ -48,7 +48,7 @@ public:
     // Reopen, Close, OK, Escape or the compositor closed it.
     std::function<void()> onFinished;
 
-    cutefish::ui::Window *window() const { return m_window.get(); }
+    nord::ui::Window *window() const { return m_window.get(); }
 
 private:
     class Content;
@@ -69,9 +69,9 @@ private:
     bool m_finished = false;
     bool m_reopening = false;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
-    std::unique_ptr<cutefish::ui::Window> m_window;
-    cutefish::ui::Label *m_text = nullptr;
-    cutefish::ui::View *m_reportFrame = nullptr;
-    cutefish::ui::TextArea *m_report = nullptr;
-    cutefish::base::Subscription m_languageChanged;
+    std::unique_ptr<nord::ui::Window> m_window;
+    nord::ui::Label *m_text = nullptr;
+    nord::ui::View *m_reportFrame = nullptr;
+    nord::ui::TextArea *m_report = nullptr;
+    nord::base::Subscription m_languageChanged;
 };

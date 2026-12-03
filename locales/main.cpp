@@ -12,12 +12,12 @@ int main(int argc, char *argv[])
     (void)argc;
     (void)argv;
 
-    cutefish::base::EventLoop loop;
-    static const cutefish::base::LogCategory log("cutefish.locales");
+    nord::base::EventLoop loop;
+    static const nord::base::LogCategory log("cutefish.locales");
 
     LocalesService service;
 
-    cutefish::base::dbus::Connection *bus = cutefish::base::dbus::Connection::system(&loop);
+    nord::base::dbus::Connection *bus = nord::base::dbus::Connection::system(&loop);
     if (!bus || !service.exportTo(bus) || !bus->requestName("org.cutefish.Locales")) {
         CF_WARNING(log) << "cutefish-locales: cannot register on the system bus";
         return 1;

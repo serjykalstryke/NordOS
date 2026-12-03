@@ -14,9 +14,9 @@
 #include <tuple>
 #include <unistd.h>
 
-namespace dbus = cutefish::base::dbus;
+namespace dbus = nord::base::dbus;
 
-static const cutefish::base::LogCategory kLog("cutefish.privacy");
+static const nord::base::LogCategory kLog("cutefish.privacy");
 
 static constexpr char kAction[] = "org.cutefish.privacy.switch-devices";
 static const char *const kCamera = "camera";
@@ -114,7 +114,7 @@ void PrivacyService::authorize(dbus::MethodCall &call, std::function<void()> app
 
     // No timeout: an administrator may take a while over the password.
     ++m_pendingAuthorizations;
-    cutefish::core::callDetached(
+    nord::core::callDetached(
             m_bus, check,
             [this, request, apply](const dbus::Reply &reply) mutable {
                 --m_pendingAuthorizations;

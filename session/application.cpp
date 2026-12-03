@@ -27,8 +27,8 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-namespace base = cutefish::base;
-namespace dbus = cutefish::base::dbus;
+namespace base = nord::base;
+namespace dbus = nord::base::dbus;
 using namespace std::chrono_literals;
 
 static std::optional<std::vector<std::string>> getSystemdEnvironment()
@@ -111,7 +111,7 @@ Application::Application(int argc, char **argv, base::EventLoop &loop)
     importSystemdEnvironment();
     // The language the session runs in is known only now.
     base::Locale::setProcessLocale();
-    cutefish::i18n::setDomain("cutefish-core");
+    nord::i18n::setDomain("cutefish-core");
 
     m_startTimer.setSingleShot(true);
     m_startTimer.onTimeout = [this] {
@@ -238,8 +238,8 @@ void Application::initEnvironments()
 
 void Application::initLanguage()
 {
-    cutefish::core::Environment environment = cutefish::core::processEnvironment();
-    cutefish::core::language::apply(environment);
+    nord::core::Environment environment = nord::core::processEnvironment();
+    nord::core::language::apply(environment);
     for (const auto &[name, value] : environment) {
         if (name == "LANG" || name == "LANGUAGE" || name.starts_with("LC_"))
             setenv(name.c_str(), value.c_str(), 1);
@@ -314,7 +314,7 @@ int Application::runSync(const std::string &program, const std::vector<std::stri
     p.waitForFinished(std::chrono::hours(24));
 
     if (exitCode)
-        CF_WARNING(sessionLog()) << program << cutefish::base::strings::join(args, " ") << "exited with code" << exitCode;
+        CF_WARNING(sessionLog()) << program << nord::base::strings::join(args, " ") << "exited with code" << exitCode;
 
     return exitCode;
 }

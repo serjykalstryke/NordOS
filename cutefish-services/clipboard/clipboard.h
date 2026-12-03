@@ -23,7 +23,7 @@ private:
     void onDataChanged();
 
     std::unique_ptr<WaylandClipboard> m_waylandClipboard;
-    std::vector<cutefish::base::Subscription> m_subscriptions;
+    std::vector<nord::base::Subscription> m_subscriptions;
 };
 
 #endif // CLIPBOARD_H

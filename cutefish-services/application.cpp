@@ -32,8 +32,8 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-using namespace cutefish::base;
-namespace ui = cutefish::ui;
+using namespace nord::base;
+namespace ui = nord::ui;
 
 Application::Application()
     : m_session(dbus::Connection::session())
@@ -139,7 +139,6 @@ void Application::applyTheme()
     if (!appearance.iconTheme().empty())
         theme.iconTheme = appearance.iconTheme();
     theme.continuousCorners = appearance.continuousCorners();
-    theme.coloredWindowControls = appearance.coloredWindowControls();
     ui::Theme::setCurrent(theme);
 }
 

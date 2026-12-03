@@ -29,8 +29,8 @@ public:
     // PackageKit on `system`; the object, the notifications and the restart
     // on `session`. `settings` keeps the time of the last check and the boot
     // that installed updates.
-    SoftwareUpdate(cutefish::base::dbus::Connection *system, cutefish::base::dbus::Connection *session,
-                   cutefish::base::Settings &settings);
+    SoftwareUpdate(nord::base::dbus::Connection *system, nord::base::dbus::Connection *session,
+                   nord::base::Settings &settings);
     ~SoftwareUpdate();
 
     SoftwareUpdate(const SoftwareUpdate &) = delete;
@@ -59,16 +59,16 @@ private:
     std::vector<std::tuple<std::string, std::string, std::string>> updateList() const;
     std::string stateName() const;
 
-    cutefish::base::dbus::Connection *m_system;
-    cutefish::base::dbus::Connection *m_session;
-    cutefish::base::Settings &m_settings;
-    std::unique_ptr<cutefish::packagekit::Availability> m_availability;
-    std::unique_ptr<cutefish::packagekit::Updates> m_updates;
-    std::unique_ptr<cutefish::base::dbus::Object> m_object;
+    nord::base::dbus::Connection *m_system;
+    nord::base::dbus::Connection *m_session;
+    nord::base::Settings &m_settings;
+    std::unique_ptr<nord::packagekit::Availability> m_availability;
+    std::unique_ptr<nord::packagekit::Updates> m_updates;
+    std::unique_ptr<nord::base::dbus::Object> m_object;
     Notification m_updatesNotification;
     Notification m_installedNotification;
-    std::vector<cutefish::base::Subscription> m_subscriptions;
-    cutefish::base::Timer m_timer;
+    std::vector<nord::base::Subscription> m_subscriptions;
+    nord::base::Timer m_timer;
     bool m_backgroundCheck = false;
     // The list goes out with a change of state only, not with every step
     // of an update.

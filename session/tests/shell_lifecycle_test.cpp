@@ -15,7 +15,7 @@
 #include "shellprocess.h"
 #include "testutil.h"
 
-using cutefish::base::EventLoop;
+using nord::base::EventLoop;
 using sessiontest::runUntil;
 
 static std::string selfPath()
@@ -248,12 +248,12 @@ static int runPrivilegedChild(int argc, char** argv)
         return 7;
 
     EventLoop loop;
-    cutefish::base::Process grandchild(&loop);
-    cutefish::core::Environment environment = cutefish::core::processEnvironment();
+    nord::base::Process grandchild(&loop);
+    nord::core::Environment environment = nord::core::processEnvironment();
     environment.erase("WAYLAND_SOCKET");
     environment["SHELL_TEST_CHILD"] = "grandchild";
     environment["SHELL_TEST_PRIVILEGED_FD"] = std::to_string(fd);
-    grandchild.setEnvironment(cutefish::core::environmentEntries(environment));
+    grandchild.setEnvironment(nord::core::environmentEntries(environment));
     int exitCode = 8;
     grandchild.onFinished = [&exitCode](int code, bool) {
         exitCode = code;

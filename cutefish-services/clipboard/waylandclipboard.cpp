@@ -20,7 +20,7 @@
 #include "ext-data-control-v1-client-protocol.h"
 
 using namespace std::chrono_literals;
-using namespace cutefish::base;
+using namespace nord::base;
 
 static constexpr size_t kMaxClipboardBytes = 64 * 1024 * 1024;
 static constexpr size_t kMaxFormats = 128;

@@ -18,7 +18,7 @@
 class Application
 {
 public:
-    Application(int argc, char** argv, cutefish::base::EventLoop& loop);
+    Application(int argc, char** argv, nord::base::EventLoop& loop);
     ~Application();
 
     int exec() { return m_loop.run(); }
@@ -40,11 +40,11 @@ private:
     int runSync(const std::string& program, const std::vector<std::string>& args);
 
 private:
-    cutefish::base::EventLoop& m_loop;
+    nord::base::EventLoop& m_loop;
     std::unique_ptr<ProcessManager> m_processManager;
-    std::unique_ptr<cutefish::base::dbus::Object> m_sessionObject;
-    std::unique_ptr<cutefish::base::SessionLanguage> m_language;
-    cutefish::base::Timer m_startTimer;
+    std::unique_ptr<nord::base::dbus::Object> m_sessionObject;
+    std::unique_ptr<nord::base::SessionLanguage> m_language;
+    nord::base::Timer m_startTimer;
     int m_terminationWatch = 0;
 };
 

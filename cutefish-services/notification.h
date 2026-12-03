@@ -21,7 +21,7 @@ public:
         Critical,
     };
 
-    explicit Notification(cutefish::base::dbus::Connection *bus);
+    explicit Notification(nord::base::dbus::Connection *bus);
     ~Notification();
 
     Notification(const Notification &) = delete;
@@ -42,21 +42,21 @@ public:
     void close();
 
     // The user or the server removed it.
-    cutefish::base::Signal<> closed;
+    nord::base::Signal<> closed;
     // No server took it, as early in a session.
-    cutefish::base::Signal<> failed;
+    nord::base::Signal<> failed;
     // The user clicked it.
-    cutefish::base::Signal<> activated;
+    nord::base::Signal<> activated;
 
 private:
     void send();
     void sendClose();
 
-    cutefish::base::dbus::Connection *m_bus;
-    cutefish::base::dbus::Proxy m_proxy;
-    cutefish::base::dbus::Match m_closedMatch;
-    cutefish::base::dbus::Match m_actionMatch;
-    cutefish::base::dbus::PendingCall m_call;
+    nord::base::dbus::Connection *m_bus;
+    nord::base::dbus::Proxy m_proxy;
+    nord::base::dbus::Match m_closedMatch;
+    nord::base::dbus::Match m_actionMatch;
+    nord::base::dbus::PendingCall m_call;
     std::string m_desktopEntry;
     std::string m_iconName;
     std::string m_summary;

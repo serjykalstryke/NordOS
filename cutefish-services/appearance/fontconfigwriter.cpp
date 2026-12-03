@@ -10,8 +10,8 @@
 
 #include "fontconfig_template.h"
 
-using namespace cutefish::base;
-using namespace cutefish::base::strings;
+using namespace nord::base;
+using namespace nord::base::strings;
 
 // Every family name fontconfig knows, localized names included.
 static std::set<std::string> fontFamilies()

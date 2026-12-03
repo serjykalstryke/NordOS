@@ -19,8 +19,8 @@ public:
     // How long a backlight takes to reach a new value.
     static constexpr std::chrono::milliseconds DefaultFade{250};
 
-    explicit BrightnessManager(cutefish::base::dbus::Connection *session,
-                               cutefish::base::dbus::Connection *system);
+    explicit BrightnessManager(nord::base::dbus::Connection *session,
+                               nord::base::dbus::Connection *system);
     ~BrightnessManager();
 
     BrightnessManager(const BrightnessManager &) = delete;
@@ -86,16 +86,16 @@ private:
     void handleFileChanged(const std::string &path);
     void handleDdcProbed(uint64_t generation, const std::vector<DdcDisplay> &displays);
 
-    cutefish::base::dbus::Connection *m_session;
-    cutefish::base::dbus::Connection *m_system;
-    std::unique_ptr<cutefish::base::dbus::Object> m_object;
-    cutefish::base::dbus::Match m_displayStateChanged;
+    nord::base::dbus::Connection *m_session;
+    nord::base::dbus::Connection *m_system;
+    std::unique_ptr<nord::base::dbus::Object> m_object;
+    nord::base::dbus::Match m_displayStateChanged;
     int m_inotify = -1;
     int m_inotifyWatch = 0;
     // Watch descriptors by file.
     std::map<std::string, int> m_watches;
-    cutefish::base::Timer m_rescanTimer;
-    cutefish::base::Timer m_fadeTimer;
+    nord::base::Timer m_rescanTimer;
+    nord::base::Timer m_fadeTimer;
     // Lets logind's late answers know whether the manager is still there.
     std::shared_ptr<char> m_lifetime = std::make_shared<char>();
     DdcWorker m_ddcWorker;

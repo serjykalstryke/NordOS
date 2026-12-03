@@ -19,10 +19,10 @@
 #include "ui/theme.h"
 #include "ui/window.h"
 
-namespace ui = cutefish::ui;
-using cutefish::i18n::format;
-using cutefish::i18n::tr;
-using cutefish::packagekit::Installer;
+namespace ui = nord::ui;
+using nord::i18n::format;
+using nord::i18n::tr;
+using nord::packagekit::Installer;
 
 static constexpr double kStopButton = 24;
 static constexpr double kStopGlyph = 16;

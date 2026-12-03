@@ -9,7 +9,7 @@
 
 #include "common/environment.h"
 
-namespace cutefish::core {
+namespace nord::core {
 
 // The session proxy, stored where GNOME keeps it: org.gnome.system.proxy in
 // the GSettings keyfile. Third-party proxy clients write it with gsettings, so
@@ -63,4 +63,4 @@ void apply(Environment& environment);
 
 } // namespace proxy
 
-} // namespace cutefish::core
+} // namespace nord::core

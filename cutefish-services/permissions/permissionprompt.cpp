@@ -21,11 +21,11 @@
 #include "ui/theme.h"
 #include "ui/window.h"
 
-using namespace cutefish;
-using namespace cutefish::ui;
-namespace dbus = cutefish::base::dbus;
-using cutefish::i18n::format;
-using cutefish::i18n::tr;
+using namespace nord;
+using namespace nord::ui;
+namespace dbus = nord::base::dbus;
+using nord::i18n::format;
+using nord::i18n::tr;
 
 static constexpr double kWidth = 440;
 static constexpr double kMargin = 20;
@@ -652,7 +652,7 @@ void PermissionPrompt::show()
     m_window->show();
     m_window->activate();
 
-    m_languageChanged = cutefish::ui::Application::instance()->languageChanged.connect([this] {
+    m_languageChanged = nord::ui::Application::instance()->languageChanged.connect([this] {
         retranslate();
     });
 }

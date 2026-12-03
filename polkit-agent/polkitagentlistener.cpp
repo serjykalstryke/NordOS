@@ -13,8 +13,8 @@
 #include "base/logging.h"
 #include "base/strings.h"
 
-using namespace cutefish::base;
-using namespace cutefish::base::strings;
+using namespace nord::base;
+using namespace nord::base::strings;
 
 static const char login1Service[] = "org.freedesktop.login1";
 static const char polkitService[] = "org.freedesktop.PolicyKit1";

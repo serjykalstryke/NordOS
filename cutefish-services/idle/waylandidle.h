@@ -17,8 +17,8 @@ public:
     int addTimeout(int milliseconds);
     void removeTimeout(int id);
 
-    cutefish::base::Signal<int, int> timeoutReached;
-    cutefish::base::Signal<> resumed;
+    nord::base::Signal<int, int> timeoutReached;
+    nord::base::Signal<> resumed;
 
 private:
     class Private;

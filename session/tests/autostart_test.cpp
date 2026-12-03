@@ -7,7 +7,7 @@
 #include "base/file.h"
 #include "testutil.h"
 
-using cutefish::base::file::TemporaryDirectory;
+using nord::base::file::TemporaryDirectory;
 using Entries = std::vector<std::string>;
 
 static void entry(const std::string& dir, const std::string& name, const std::string& values)

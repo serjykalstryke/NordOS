@@ -8,7 +8,7 @@
 #include "compositorprocess.h"
 #include "testutil.h"
 
-using cutefish::base::EventLoop;
+using nord::base::EventLoop;
 using sessiontest::runUntil;
 
 static std::string selfPath()

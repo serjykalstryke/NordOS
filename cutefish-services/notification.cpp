@@ -5,7 +5,7 @@
 
 #include <systemd/sd-bus.h>
 
-using namespace cutefish::base;
+using namespace nord::base;
 
 static const char kService[] = "org.freedesktop.Notifications";
 static const char kPath[] = "/org/freedesktop/Notifications";

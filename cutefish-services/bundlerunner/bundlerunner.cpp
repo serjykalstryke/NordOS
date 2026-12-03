@@ -12,7 +12,7 @@
 #include "common/runtime_client.h"
 #include "log.h"
 
-using namespace cutefish::base;
+using namespace nord::base;
 
 static constexpr const char *kPath = "/org/cutefish/Services/BundleRunner";
 static constexpr const char *kInterface = "org.cutefish.Services.BundleRunner";
@@ -87,7 +87,7 @@ void BundleRunner::open(const std::string &path)
         CF_WARNING(services::log()) << "Cannot read the bundle" << path;
         return;
     }
-    cutefish::core::runtime::launchCommand(entry->command(), entry->workingDirectory, entry->id);
+    nord::core::runtime::launchCommand(entry->command(), entry->workingDirectory, entry->id);
 }
 
 void BundleRunner::installed()

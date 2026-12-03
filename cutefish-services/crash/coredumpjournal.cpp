@@ -14,8 +14,8 @@
 #include "base/strings.h"
 #include "log.h"
 
-using namespace cutefish::base;
-using namespace cutefish::base::strings;
+using namespace nord::base;
+using namespace nord::base::strings;
 
 // systemd-coredump's "Process … dumped core." message.
 static const char s_coredumpMessageId[] = "MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1";

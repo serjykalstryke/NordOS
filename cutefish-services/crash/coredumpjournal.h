@@ -34,5 +34,5 @@ private:
     std::function<void(const Coredump &dump)> m_coredump;
     sd_journal *m_journal = nullptr;
     int m_watch = 0;
-    cutefish::base::Timer m_timeout;
+    nord::base::Timer m_timeout;
 };

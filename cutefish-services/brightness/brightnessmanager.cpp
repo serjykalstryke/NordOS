@@ -15,8 +15,8 @@
 #include "log.h"
 
 using namespace std::chrono_literals;
-using namespace cutefish::base;
-using namespace cutefish::base::strings;
+using namespace nord::base;
+using namespace nord::base::strings;
 namespace fs = std::filesystem;
 
 static const std::string BacklightDir = "/sys/class/backlight/";

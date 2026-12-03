@@ -15,14 +15,14 @@
 #include <unistd.h>
 #include <vector>
 
-static const cutefish::base::LogCategory kLog("cutefish.privacy");
+static const nord::base::LogCategory kLog("cutefish.privacy");
 
 static constexpr char kVideoClass[] = "0e";
 
 static std::string readAttribute(const std::string &path)
 {
-    const auto contents = cutefish::base::file::read(path);
-    return contents ? std::string(cutefish::base::strings::trimmed(*contents)) : std::string();
+    const auto contents = nord::base::file::read(path);
+    return contents ? std::string(nord::base::strings::trimmed(*contents)) : std::string();
 }
 
 static bool writeAttribute(const std::string &path, const std::string &value)

@@ -10,9 +10,9 @@
 #include "common/gsettings_keyfile.h"
 #include "log.h"
 
-using namespace cutefish::base;
-using namespace cutefish::base::strings;
-namespace gsettings = cutefish::core::gsettings;
+using namespace nord::base;
+using namespace nord::base::strings;
+namespace gsettings = nord::core::gsettings;
 namespace fs = std::filesystem;
 
 static std::string gtk3SettingsIniPath()

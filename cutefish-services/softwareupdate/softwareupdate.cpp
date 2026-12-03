@@ -12,10 +12,10 @@
 #include "base/process.h"
 #include "log.h"
 
-using namespace cutefish::base;
-using cutefish::i18n::tr;
-using cutefish::i18n::trn;
-using cutefish::packagekit::Updates;
+using namespace nord::base;
+using nord::i18n::tr;
+using nord::i18n::trn;
+using nord::packagekit::Updates;
 
 static constexpr const char *kPath = "/org/cutefish/Services/SoftwareUpdate";
 static constexpr const char *kInterface = "org.cutefish.Services.SoftwareUpdate";
@@ -115,7 +115,7 @@ void SoftwareUpdate::checkIfDue()
 // looked for again on every check.
 void SoftwareUpdate::findPackageKit()
 {
-    m_availability = std::make_unique<cutefish::packagekit::Availability>(m_system, [this](bool available) {
+    m_availability = std::make_unique<nord::packagekit::Availability>(m_system, [this](bool available) {
         if (available && !m_updates) {
             start();
         } else if (!available) {
@@ -203,7 +203,7 @@ std::vector<std::tuple<std::string, std::string, std::string>> SoftwareUpdate::u
     std::vector<std::tuple<std::string, std::string, std::string>> list;
     if (!m_updates)
         return list;
-    for (const cutefish::packagekit::Package &package : m_updates->packages())
+    for (const nord::packagekit::Package &package : m_updates->packages())
         list.emplace_back(package.name(), package.version(), package.summary);
     return list;
 }

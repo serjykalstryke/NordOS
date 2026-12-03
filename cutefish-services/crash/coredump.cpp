@@ -14,8 +14,8 @@
 
 #include "base/strings.h"
 
-using namespace cutefish::base;
-using namespace cutefish::base::strings;
+using namespace nord::base;
+using namespace nord::base::strings;
 
 static const std::string s_scopePrefix = "app-cutefish-";
 static const std::string s_scopeSuffix = ".scope";

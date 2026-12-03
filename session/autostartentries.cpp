@@ -12,8 +12,8 @@
 #include "base/strings.h"
 
 namespace fs = std::filesystem;
-namespace base = cutefish::base;
-namespace strings = cutefish::base::strings;
+namespace base = nord::base;
+namespace strings = nord::base::strings;
 
 static std::vector<std::string> desktopFiles(const std::string& directory)
 {

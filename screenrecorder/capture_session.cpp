@@ -24,9 +24,9 @@
 #include "ext-image-copy-capture-v1-client-protocol.h"
 #include "linux-dmabuf-v1-client-protocol.h"
 
-using cutefish::base::Size;
+using nord::base::Size;
 
-static const cutefish::base::LogCategory cfCapture("cutefish.capture", cutefish::base::LogLevel::Warning);
+static const nord::base::LogCategory cfCapture("cutefish.capture", nord::base::LogLevel::Warning);
 
 // The DRM node with this st_rdev, which is how the compositor names its device.
 static std::string nodeFor(dev_t device)

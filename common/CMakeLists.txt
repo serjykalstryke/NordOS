@@ -22,6 +22,6 @@ add_library(cutefish-core-common STATIC
 )
 target_include_directories(cutefish-core-common PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(cutefish-core-common
-    PUBLIC Cutefish::ToolkitBase
+    PUBLIC Nord::ToolkitBase
     PRIVATE PkgConfig::ICU PkgConfig::CommonSystemd
 )

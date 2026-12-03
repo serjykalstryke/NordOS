@@ -11,18 +11,18 @@
 #include "testutil.h"
 #include "xwaylandenvironment.h"
 
-using cutefish::base::EventLoop;
-using cutefish::base::file::TemporaryDirectory;
+using nord::base::EventLoop;
+using nord::base::file::TemporaryDirectory;
 using sessiontest::runUntil;
 
-namespace json = cutefish::base::json;
+namespace json = nord::base::json;
 
 static void publish(const std::string& path, const std::string& display, const std::string& authority)
 {
     json::Value document = json::Value::object();
     document.insert("DISPLAY", display);
     document.insert("XAUTHORITY", authority);
-    ASSERT_TRUE(cutefish::base::file::writeAtomically(path, document.serialize(false)));
+    ASSERT_TRUE(nord::base::file::writeAtomically(path, document.serialize(false)));
 }
 
 static bool isEmptyVariable(const char* name)
@@ -114,16 +114,16 @@ TEST(XwaylandEnvironment, realCompositor)
     XwaylandEnvironment environment;
     Resolved resolved;
     track(environment, resolved);
-    cutefish::base::Process compositor(&loop);
-    cutefish::core::Environment childEnvironment = cutefish::core::processEnvironment();
+    nord::base::Process compositor(&loop);
+    nord::core::Environment childEnvironment = nord::core::processEnvironment();
     childEnvironment["XDG_RUNTIME_DIR"] = runtime.path();
-    compositor.setEnvironment(cutefish::core::environmentEntries(childEnvironment));
+    compositor.setEnvironment(nord::core::environmentEntries(childEnvironment));
     ASSERT_TRUE(compositor.start(binary, {"--no-drm", "--socket", "session-test", "--xwayland-shm",
                                           "--xwayland-ready-file", environment.readinessFile()}));
     environment.waitForReady(10000);
     ASSERT_TRUE(runUntil(loop, [&] { return resolved.results.size() == 1; }, 12000));
     EXPECT_TRUE(resolved.results.front()) << compositor.standardError();
-    cutefish::base::Process client(&loop);
+    nord::base::Process client(&loop);
     int clientCode = -1;
     client.onFinished = [&clientCode](int code, bool) { clientCode = code; };
     ASSERT_TRUE(client.start("xdpyinfo"));
@@ -146,10 +146,10 @@ TEST(XwaylandEnvironment, disabledXwaylandKeepsNativeCompositor)
     XwaylandEnvironment environment;
     Resolved resolved;
     track(environment, resolved);
-    cutefish::base::Process compositor(&loop);
-    cutefish::core::Environment childEnvironment = cutefish::core::processEnvironment();
+    nord::base::Process compositor(&loop);
+    nord::core::Environment childEnvironment = nord::core::processEnvironment();
     childEnvironment["XDG_RUNTIME_DIR"] = runtime.path();
-    compositor.setEnvironment(cutefish::core::environmentEntries(childEnvironment));
+    compositor.setEnvironment(nord::core::environmentEntries(childEnvironment));
     ASSERT_TRUE(compositor.start(binary, {"--no-drm", "--socket", "session-test", "--no-xwayland",
                                           "--xwayland-ready-file", environment.readinessFile()}));
     ASSERT_TRUE(runUntil(loop, [&] { return std::filesystem::exists(runtime.path() + "/session-test"); }, 3000));

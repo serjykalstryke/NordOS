@@ -15,7 +15,7 @@
 #include "log.h"
 
 using namespace std::chrono_literals;
-using namespace cutefish::base;
+using namespace nord::base;
 
 static constexpr auto s_screenSaverService = "org.freedesktop.ScreenSaver";
 static constexpr auto s_screenSaverPath = "/ScreenSaver";
@@ -62,8 +62,8 @@ static constexpr int s_lockedDisplayOffTimeout = 30;
 static constexpr std::chrono::milliseconds s_dockedLidRetryInterval = 500ms;
 static constexpr int s_dockedLidRetries = 10;
 
-using cutefish::display::DisplayClient;
-using cutefish::display::ErrorCode;
+using nord::display::DisplayClient;
+using nord::display::ErrorCode;
 
 DisplayPolicy::DisplayPolicy(WaylandIdle *idle, BrightnessManager *brightness,
                              dbus::Connection *session, dbus::Connection *system,

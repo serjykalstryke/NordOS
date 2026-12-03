@@ -8,7 +8,7 @@
 
 namespace services {
 
-const cutefish::base::LogCategory &log();
+const nord::base::LogCategory &log();
 
 } // namespace services
 

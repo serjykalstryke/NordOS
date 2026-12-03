@@ -15,9 +15,9 @@
 #include "base/i18n.h"
 #include "base/strings.h"
 
-using namespace cutefish::base;
-using namespace cutefish::base::strings;
-using cutefish::i18n::tr;
+using namespace nord::base;
+using namespace nord::base::strings;
+using nord::i18n::tr;
 
 // What cutefish-session starts and restarts; cutefish-services cannot report itself.
 static const char *const s_sessionPrograms[] = {

@@ -30,13 +30,13 @@
 #include "userdirectories.h"
 #include "xwaylandenvironment.h"
 
-namespace base = cutefish::base;
-namespace strings = cutefish::base::strings;
-namespace dbus = cutefish::base::dbus;
-namespace runtime = cutefish::core::runtime;
+namespace base = nord::base;
+namespace strings = nord::base::strings;
+namespace dbus = nord::base::dbus;
+namespace runtime = nord::core::runtime;
 using namespace std::chrono_literals;
-using cutefish::i18n::format;
-using cutefish::i18n::tr;
+using nord::i18n::format;
+using nord::i18n::tr;
 
 static constexpr char kCompositor[] = "/usr/bin/cutefish-compositor";
 

@@ -8,10 +8,10 @@
 
 int main(int argc, char *argv[])
 {
-    cutefish::ui::Application app(argc, argv);
+    nord::ui::Application app(argc, argv);
     app.setApplicationId("cutefish-polkit-agent");
 
-    PolKitAgentListener listener(cutefish::base::dbus::Connection::system());
+    PolKitAgentListener listener(nord::base::dbus::Connection::system());
 
     if (!listener.registerAgent("/org/cutefish/PolicyKit1/AuthenticationAgent"))
         return -1;

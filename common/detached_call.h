@@ -8,7 +8,7 @@
 
 #include "base/dbus.h"
 
-namespace cutefish::core {
+namespace nord::core {
 
 // Calls without keeping the pending call: `done` runs once the answer came,
 // however long the caller lives, or at once when the call cannot be sent. A
@@ -17,4 +17,4 @@ namespace cutefish::core {
 void callDetached(base::dbus::Connection* connection, const base::dbus::Message& call,
                   std::function<void(const base::dbus::Reply&)> done, std::chrono::microseconds timeout = {});
 
-} // namespace cutefish::core
+} // namespace nord::core

@@ -11,7 +11,7 @@
 #include "log.h"
 #include "wallpapermanager.h"
 
-using namespace cutefish::base;
+using namespace nord::base;
 
 LoginBackground::LoginBackground(WallpaperManager &wallpapers, dbus::Connection *system)
     : m_wallpapers(wallpapers)

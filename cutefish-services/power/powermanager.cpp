@@ -5,7 +5,7 @@
 
 #include <algorithm>
 
-using namespace cutefish::base;
+using namespace nord::base;
 
 static constexpr auto s_powerGroup = "Power/";
 

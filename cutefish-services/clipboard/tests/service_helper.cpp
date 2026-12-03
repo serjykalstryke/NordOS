@@ -8,9 +8,9 @@
 // Keeps the clipboard for 15 seconds, for checks by hand.
 int main()
 {
-    cutefish::base::EventLoop loop;
+    nord::base::EventLoop loop;
     Clipboard clipboard;
-    cutefish::base::Timer quit;
+    nord::base::Timer quit;
     quit.setSingleShot(true);
     quit.onTimeout = [&loop] {
         loop.quit();

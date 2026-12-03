@@ -23,7 +23,7 @@ public:
         std::function<void()> updateFontConfig;
     };
 
-    Language(cutefish::base::Settings &settings, cutefish::base::dbus::Connection *session,
+    Language(nord::base::Settings &settings, nord::base::dbus::Connection *session,
              Appearance appearance);
     ~Language();
 
@@ -70,7 +70,7 @@ public:
     std::function<void(const std::map<std::string, std::string> &variables)> updateLoginLanguage;
     // Asks cutefish-locales for a locale the system lacks; `done` tells
     // whether it is there now.
-    std::function<cutefish::base::dbus::PendingCall(const std::string &locale, std::function<void(bool)> done)>
+    std::function<nord::base::dbus::PendingCall(const std::string &locale, std::function<void(bool)> done)>
             generateLocale;
 
 private:
@@ -79,19 +79,19 @@ private:
     // generated, then programs get the variables again, now with its dates
     // and numbers.
     void prepareLocale();
-    void prepareLocale(const std::string &locale, cutefish::base::dbus::PendingCall &call);
+    void prepareLocale(const std::string &locale, nord::base::dbus::PendingCall &call);
     // Writes the [Region] key, or removes it for an empty value, then tells
     // the session.
     void setRegionalValue(const std::string &key, const std::string &value);
     void emitLanguageChanged();
 
-    cutefish::base::Settings &m_settings;
-    cutefish::base::dbus::Connection *m_session;
+    nord::base::Settings &m_settings;
+    nord::base::dbus::Connection *m_session;
     Appearance m_appearance;
-    std::unique_ptr<cutefish::base::dbus::Object> m_object;
+    std::unique_ptr<nord::base::dbus::Object> m_object;
     std::unique_ptr<Notification> m_notification;
-    cutefish::base::dbus::PendingCall m_localeCall;
-    cutefish::base::dbus::PendingCall m_formatsCall;
+    nord::base::dbus::PendingCall m_localeCall;
+    nord::base::dbus::PendingCall m_formatsCall;
 };
 
 #endif

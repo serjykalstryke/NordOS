@@ -24,8 +24,8 @@ struct Image
     static Image allocate(int width, int height);
 
     bool isNull() const { return !bits; }
-    cutefish::base::Size size() const { return {width, height}; }
-    cutefish::base::Rect rect() const { return cutefish::base::Rect(0, 0, width, height); }
+    nord::base::Size size() const { return {width, height}; }
+    nord::base::Rect rect() const { return nord::base::Rect(0, 0, width, height); }
     // Only for an image that owns its pixels.
     uint8_t *mutableBits() const { return storage ? storage->data() : nullptr; }
 };
@@ -38,7 +38,7 @@ struct DmaBuf
     uint64_t modifier = 0;
     uint32_t offset = 0;
     uint32_t stride = 0;
-    cutefish::base::Size size;
+    nord::base::Size size;
 
     bool isValid() const { return fd >= 0; }
 };

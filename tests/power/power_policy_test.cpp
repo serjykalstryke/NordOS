@@ -19,8 +19,8 @@
 #include "power/displaypolicy.h"
 #include "support/wait.h"
 
-using namespace cutefish::base;
-using namespace cutefish::display;
+using namespace nord::base;
+using namespace nord::display;
 using namespace std::chrono_literals;
 
 static const char displayService[] = "org.cutefish.DisplayConfig.PowerTest";

@@ -3,7 +3,7 @@
 
 #include "base/event_loop.h"
 
-using namespace cutefish::base;
+using namespace nord::base;
 
 PermissionManager::PermissionManager(dbus::Connection *session)
     : m_session(session)

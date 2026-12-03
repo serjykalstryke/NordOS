@@ -10,7 +10,7 @@
 #include "base/signal.h"
 #include "cutefish/packagekit/installer.h"
 
-namespace cutefish::ui {
+namespace nord::ui {
 class DialogWindow;
 }
 
@@ -51,10 +51,10 @@ private:
 
     std::string m_package;
     std::string m_fileName;
-    std::unique_ptr<cutefish::ui::DialogWindow> m_dialog;
+    std::unique_ptr<nord::ui::DialogWindow> m_dialog;
     Content *m_content = nullptr;
     Page m_page = Page::Ask;
-    cutefish::packagekit::Installer m_installer;
-    cutefish::base::Subscription m_changed;
-    cutefish::base::Subscription m_languageChanged;
+    nord::packagekit::Installer m_installer;
+    nord::base::Subscription m_changed;
+    nord::base::Subscription m_languageChanged;
 };

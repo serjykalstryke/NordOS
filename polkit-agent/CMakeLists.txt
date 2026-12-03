@@ -1,4 +1,4 @@
-find_package(CutefishToolkit REQUIRED)
+find_package(NordToolkit REQUIRED)
 
 add_executable(cutefish-polkit-agent
     main.cpp
@@ -11,7 +11,7 @@ add_executable(cutefish-polkit-agent
 )
 set_target_properties(cutefish-polkit-agent PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 
-target_link_libraries(cutefish-polkit-agent PRIVATE Cutefish::Toolkit)
+target_link_libraries(cutefish-polkit-agent PRIVATE Nord::Toolkit)
 
 install(TARGETS cutefish-polkit-agent
     DESTINATION ${CMAKE_INSTALL_BINDIR}

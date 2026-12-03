@@ -6,8 +6,8 @@
 #include "common/proxy_settings.h"
 
 using namespace std::chrono_literals;
-using namespace cutefish::base;
-namespace proxy = cutefish::core::proxy;
+using namespace nord::base;
+namespace proxy = nord::core::proxy;
 
 ProxyService::ProxyService(dbus::Connection *session)
     : m_session(session)
@@ -20,7 +20,7 @@ ProxyService::ProxyService(dbus::Connection *session)
         reload();
     };
 
-    const std::string path = cutefish::core::gsettings::path();
+    const std::string path = nord::core::gsettings::path();
     std::error_code error;
     std::filesystem::create_directories(std::filesystem::path(path).parent_path(), error);
     m_watch = FileWatch::file(path, [this] {
@@ -34,7 +34,7 @@ ProxyService::~ProxyService() = default;
 void ProxyService::reload()
 {
     std::map<std::string, std::string> variables =
-            proxy::variables(cutefish::core::ProxySettings::load());
+            proxy::variables(nord::core::ProxySettings::load());
     // The first pass always publishes: systemd keeps what an earlier login exported.
     if (m_environmentPublished && variables == m_environment)
         return;

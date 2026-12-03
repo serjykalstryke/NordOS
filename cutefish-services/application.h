@@ -24,7 +24,7 @@ class SoftwareUpdate;
 class ThemeManager;
 class WaylandIdle;
 
-namespace cutefish::base::dbus {
+namespace nord::base::dbus {
 class Connection;
 }
 
@@ -44,10 +44,10 @@ private:
     // This process's dialogs follow the appearance it keeps itself.
     void applyTheme();
 
-    cutefish::base::dbus::Connection *m_session;
-    cutefish::base::dbus::Connection *m_system;
+    nord::base::dbus::Connection *m_session;
+    nord::base::dbus::Connection *m_system;
     // ~/.config/cutefish/services.conf, which every part shares.
-    cutefish::base::Settings m_settings;
+    nord::base::Settings m_settings;
     std::unique_ptr<WaylandIdle> m_idle;
     std::unique_ptr<ThemeManager> m_themeManager;
     std::unique_ptr<BrightnessManager> m_brightnessManager;
@@ -62,7 +62,7 @@ private:
     std::unique_ptr<ProxyService> m_proxyService;
     std::unique_ptr<SoftwareUpdate> m_softwareUpdate;
     std::unique_ptr<BundleRunner> m_bundleRunner;
-    cutefish::base::Subscription m_themeChanged;
+    nord::base::Subscription m_themeChanged;
 };
 
 #endif // APPLICATION_H

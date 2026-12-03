@@ -26,8 +26,8 @@ public:
     const ClipboardData *data() const;
     void setData(ClipboardData data);
 
-    cutefish::base::Signal<> availabilityChanged;
-    cutefish::base::Signal<> dataChanged;
+    nord::base::Signal<> availabilityChanged;
+    nord::base::Signal<> dataChanged;
 
 private:
     class Private;

@@ -4,6 +4,6 @@
 namespace nord::base {}
 namespace ScheduleBase = nord::base;
 #else
-namespace cutefish::base {}
-namespace ScheduleBase = cutefish::base;
+namespace nord::base {}
+namespace ScheduleBase = nord::base;
 #endif

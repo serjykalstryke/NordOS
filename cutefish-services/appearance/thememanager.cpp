@@ -13,7 +13,7 @@
 #include "common/language_environment.h"
 #include "cutefish/powerprofiles/power_profiles.h"
 
-using namespace cutefish::base;
+using namespace nord::base;
 
 static const std::string s_systemFontName = "Appearance/Font";
 static const std::string s_systemFixedFontName = "Appearance/FixedFont";
@@ -62,7 +62,7 @@ ThemeManager::ThemeManager(Settings &settings, dbus::Connection *session, dbus::
         m_settings.setValue(s_systemFontName, "Inter");
     m_settings.sync();
 
-    m_powerProfiles = std::make_unique<cutefish::powerprofiles::PowerProfiles>(system);
+    m_powerProfiles = std::make_unique<nord::powerprofiles::PowerProfiles>(system);
     m_subscriptions.push_back(m_powerProfiles->activeProfileChanged.connect([this] {
         updateGtk3Config();
     }));
@@ -451,7 +451,7 @@ FontConfig ThemeManager::fontConfig()
     config.fixedFamily = systemFixedFont();
     config.antialias = m_settings.boolValue("Appearance/FontAntialias", true);
     config.hintStyle = m_settings.stringValue("Appearance/FontHintStyle", "hintfull");
-    config.cjkFamily = cjkFontForLanguages(cutefish::core::language::preferredLanguages());
+    config.cjkFamily = cjkFontForLanguages(nord::core::language::preferredLanguages());
     return config;
 }
 

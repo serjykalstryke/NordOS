@@ -28,7 +28,7 @@ public:
     // names the compositor's display service, which tests run themselves.
     // Without `idle`, as in tests, the caller reports idleness itself.
     DisplayPolicy(WaylandIdle *idle, BrightnessManager *brightness,
-                  cutefish::base::dbus::Connection *session, cutefish::base::dbus::Connection *system,
+                  nord::base::dbus::Connection *session, nord::base::dbus::Connection *system,
                   const std::string &displayService = "org.cutefish.DisplayConfig");
     ~DisplayPolicy();
 
@@ -51,7 +51,7 @@ private:
 
     void onPrepareForSleep(bool sleeping);
     void onScreenSaverActiveChanged(bool active);
-    void onLogindPropertiesChanged(const cutefish::base::dbus::VariantMap &changedProperties,
+    void onLogindPropertiesChanged(const nord::base::dbus::VariantMap &changedProperties,
                                    const std::vector<std::string> &invalidatedProperties);
     void onSuspendTimerTimeout();
     void onDisplayStateChanged();
@@ -70,20 +70,20 @@ private:
     bool hasNativeDisplayPower() const;
     bool setDisplayPower(bool on);
     void requestDockedLid(bool closed);
-    void finishDockedLid(bool closed, bool succeeded, cutefish::display::ErrorCode error);
+    void finishDockedLid(bool closed, bool succeeded, nord::display::ErrorCode error);
     int screenBrightness() const;
     void setScreenBrightness(int value, std::chrono::milliseconds fade);
 
     WaylandIdle *m_idle;
     BrightnessManager *m_brightness;
-    cutefish::base::dbus::Proxy m_screenSaver;
-    cutefish::base::dbus::Proxy m_logind;
-    cutefish::display::DisplayClient m_display;
-    std::vector<cutefish::base::dbus::Match> m_matches;
-    std::vector<cutefish::base::Subscription> m_idleSubscriptions;
-    cutefish::base::Subscription m_displayStateChanged;
-    cutefish::base::dbus::PendingCall m_suspendCall;
-    cutefish::base::dbus::PendingCall m_inhibitCall;
+    nord::base::dbus::Proxy m_screenSaver;
+    nord::base::dbus::Proxy m_logind;
+    nord::display::DisplayClient m_display;
+    std::vector<nord::base::dbus::Match> m_matches;
+    std::vector<nord::base::Subscription> m_idleSubscriptions;
+    nord::base::Subscription m_displayStateChanged;
+    nord::base::dbus::PendingCall m_suspendCall;
+    nord::base::dbus::PendingCall m_inhibitCall;
     std::set<int> m_idleIds;
     // One of the watched durations has passed since the user last came back.
     bool m_away = false;
@@ -112,15 +112,15 @@ private:
     bool m_dockedLidRecheck = false;
     int m_dockedLidRetries = 0;
     uint64_t m_dockedLidSerial = 0;
-    cutefish::base::Timer m_dockedLidRetryTimer;
+    nord::base::Timer m_dockedLidRetryTimer;
     std::tuple<std::string, uint64_t, uint64_t> m_displayTopology;
 
-    cutefish::base::dbus::UnixFd m_lidSwitchInhibitor;
+    nord::base::dbus::UnixFd m_lidSwitchInhibitor;
     bool m_lidSwitchInhibiting = false;
 
-    cutefish::base::Timer m_suspendTimer;
-    cutefish::base::Timer m_wakeTimer;
-    cutefish::base::ElapsedTimer m_displayOffTimer;
+    nord::base::Timer m_suspendTimer;
+    nord::base::Timer m_wakeTimer;
+    nord::base::ElapsedTimer m_displayOffTimer;
 };
 
 #endif // DISPLAYPOLICY_H

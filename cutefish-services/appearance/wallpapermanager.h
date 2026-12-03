@@ -20,7 +20,7 @@
 class WallpaperManager
 {
 public:
-    explicit WallpaperManager(cutefish::base::Settings &settings);
+    explicit WallpaperManager(nord::base::Settings &settings);
     ~WallpaperManager();
 
     WallpaperManager(const WallpaperManager &) = delete;
@@ -43,12 +43,12 @@ public:
     std::string backgroundColor() const;
     void setBackgroundColor(const std::string &color);
 
-    cutefish::base::Signal<std::string> wallpaperChanged;
-    cutefish::base::Signal<> userWallpapersChanged;
-    cutefish::base::Signal<> wallpaperFoldersChanged;
-    cutefish::base::Signal<std::string> wallpaperFolderImagesChanged;
-    cutefish::base::Signal<> backgroundTypeChanged;
-    cutefish::base::Signal<> backgroundColorChanged;
+    nord::base::Signal<std::string> wallpaperChanged;
+    nord::base::Signal<> userWallpapersChanged;
+    nord::base::Signal<> wallpaperFoldersChanged;
+    nord::base::Signal<std::string> wallpaperFolderImagesChanged;
+    nord::base::Signal<> backgroundTypeChanged;
+    nord::base::Signal<> backgroundColorChanged;
 
 private:
     template<typename T>
@@ -56,13 +56,13 @@ private:
     void syncWallpaperFolder(const std::string &folder);
     void onWallpaperFolderSynced(const std::string &folder, bool copied);
 
-    cutefish::base::Settings &m_settings;
+    nord::base::Settings &m_settings;
 
     std::string m_wallpaperPath;
     std::vector<std::string> m_userWallpapers;
     std::vector<std::string> m_wallpaperFolders;
     // The copies being made, by folder.
-    std::map<std::string, cutefish::base::Job> m_syncingFolders;
+    std::map<std::string, nord::base::Job> m_syncingFolders;
 
     int m_backgroundType = 0;
     std::string m_backgroundColor;

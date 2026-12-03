@@ -14,7 +14,7 @@
 class ProxyService
 {
 public:
-    explicit ProxyService(cutefish::base::dbus::Connection *session);
+    explicit ProxyService(nord::base::dbus::Connection *session);
     ~ProxyService();
 
     ProxyService(const ProxyService &) = delete;
@@ -24,9 +24,9 @@ private:
     void reload();
     void publishEnvironment();
 
-    cutefish::base::dbus::Connection *m_session;
-    cutefish::base::FileWatch m_watch;
-    cutefish::base::Timer m_reloadTimer;
+    nord::base::dbus::Connection *m_session;
+    nord::base::FileWatch m_watch;
+    nord::base::Timer m_reloadTimer;
     std::map<std::string, std::string> m_environment;
     bool m_environmentPublished = false;
 };

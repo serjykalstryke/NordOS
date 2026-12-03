@@ -16,10 +16,10 @@
 #include "common/environment.h"
 #include "common/language_environment.h"
 
-using namespace cutefish::base;
-using namespace cutefish::base::strings;
-using cutefish::i18n::tr;
-namespace language = cutefish::core::language;
+using namespace nord::base;
+using namespace nord::base::strings;
+using nord::i18n::tr;
+namespace language = nord::core::language;
 
 static void removeAll(std::vector<std::string> &list, const std::string &value)
 {
@@ -99,7 +99,7 @@ std::vector<std::string> Language::preferredLanguages() const
 
 std::map<std::string, std::string> Language::environment() const
 {
-    cutefish::core::Environment environment = cutefish::core::processEnvironment();
+    nord::core::Environment environment = nord::core::processEnvironment();
     language::apply(environment, preferredLanguages(), toAsciiUpper(m_settings.stringValue("Region/region")));
     std::map<std::string, std::string> variables;
     for (const auto &[name, value] : environment) {

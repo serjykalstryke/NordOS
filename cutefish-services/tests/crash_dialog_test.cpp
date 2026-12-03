@@ -13,7 +13,7 @@
 
 #include <csignal>
 
-using namespace cutefish::ui;
+using namespace nord::ui;
 
 template<typename T>
 static T *findFirst(View *view)

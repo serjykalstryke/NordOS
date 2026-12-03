@@ -8,7 +8,7 @@
 #include <memory>
 #include <string>
 
-namespace cutefish::ui {
+namespace nord::ui {
 class DialogButton;
 class Label;
 class TextField;
@@ -43,7 +43,7 @@ public:
     const std::string &notice() const { return m_notice; }
     bool noticeIsError() const { return m_noticeIsError; }
 
-    cutefish::ui::Window *window() const { return m_window.get(); }
+    nord::ui::Window *window() const { return m_window.get(); }
 
     // Authenticate or Return with a password typed.
     std::function<void()> onAccepted;
@@ -67,10 +67,10 @@ private:
     std::string m_notice;
     bool m_noticeIsError = false;
 
-    std::unique_ptr<cutefish::ui::Window> m_window;
-    cutefish::ui::TextField *m_passwordInput = nullptr;
-    cutefish::ui::Label *m_noticeLabel = nullptr;
-    cutefish::ui::DialogButton *m_doneButton = nullptr;
+    std::unique_ptr<nord::ui::Window> m_window;
+    nord::ui::TextField *m_passwordInput = nullptr;
+    nord::ui::Label *m_noticeLabel = nullptr;
+    nord::ui::DialogButton *m_doneButton = nullptr;
 };
 
 #endif // DIALOG_H

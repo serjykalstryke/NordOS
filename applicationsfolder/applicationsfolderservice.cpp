@@ -22,9 +22,9 @@
 
 #include <linux/fs.h>
 
-namespace dbus = cutefish::base::dbus;
+namespace dbus = nord::base::dbus;
 
-static const cutefish::base::LogCategory kLog("cutefish.applicationsfolder");
+static const nord::base::LogCategory kLog("cutefish.applicationsfolder");
 
 static constexpr char kAction[] = "org.cutefish.applications-folder.change";
 static constexpr char kStagingPrefix[] = ".cutefish-staging-";
@@ -54,7 +54,7 @@ public:
 
 static std::string uniqueName(const char *prefix)
 {
-    std::string id = cutefish::base::Uuid::generate().toString();
+    std::string id = nord::base::Uuid::generate().toString();
     std::erase(id, '-');
     return prefix + id;
 }
@@ -267,7 +267,7 @@ void ApplicationsFolderService::withCaller(dbus::MethodCall &call, bool ask,
 
     ++m_pending;
     dbus::MethodCall request = call;
-    cutefish::core::callDetached(
+    nord::core::callDetached(
             m_bus, check,
             [this, request, answer](const dbus::Reply &reply) mutable {
                 --m_pending;

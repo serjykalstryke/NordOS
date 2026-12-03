@@ -19,14 +19,14 @@ public:
     enum Level { Unknown, None, Discharging, Low, Critical, Action };
 
     // UPower on `system`, the notification on `session`.
-    BatteryWarning(cutefish::base::dbus::Connection *system, cutefish::base::dbus::Connection *session);
+    BatteryWarning(nord::base::dbus::Connection *system, nord::base::dbus::Connection *session);
     ~BatteryWarning();
 
     BatteryWarning(const BatteryWarning &) = delete;
     BatteryWarning &operator=(const BatteryWarning &) = delete;
 
 private:
-    void onPropertiesChanged(const cutefish::base::dbus::VariantMap &changed,
+    void onPropertiesChanged(const nord::base::dbus::VariantMap &changed,
                              const std::vector<std::string> &invalidated);
     void fetchProperties();
     void fetchCriticalAction();
@@ -34,14 +34,14 @@ private:
     void notify(uint32_t level);
     std::string body(uint32_t level) const;
 
-    cutefish::base::dbus::Proxy m_upower;
-    cutefish::base::dbus::Proxy m_device;
-    cutefish::base::dbus::Match m_changed;
-    cutefish::base::dbus::PendingCall m_propertiesCall;
-    cutefish::base::dbus::PendingCall m_actionCall;
+    nord::base::dbus::Proxy m_upower;
+    nord::base::dbus::Proxy m_device;
+    nord::base::dbus::Match m_changed;
+    nord::base::dbus::PendingCall m_propertiesCall;
+    nord::base::dbus::PendingCall m_actionCall;
     Notification m_notification;
-    cutefish::base::Subscription m_failed;
-    cutefish::base::dbus::VariantMap m_properties;
+    nord::base::Subscription m_failed;
+    nord::base::dbus::VariantMap m_properties;
     std::string m_criticalAction;
     bool m_criticalActionKnown = false;
     // GetCriticalAction is in flight; its reply runs update() again.

@@ -45,7 +45,7 @@ private:
     void flush();
 
     Probed m_probed;
-    cutefish::base::LoopHandle m_loop;
+    nord::base::LoopHandle m_loop;
     // Lives on the owner's thread, as long as the worker.
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
     std::mutex m_mutex;

@@ -13,7 +13,7 @@
 #include "ext-idle-notify-v1-client-protocol.h"
 
 using namespace std::chrono_literals;
-using namespace cutefish::base;
+using namespace nord::base;
 
 class WaylandIdle::Private
 {

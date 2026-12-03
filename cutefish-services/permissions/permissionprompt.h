@@ -9,7 +9,7 @@
 #include "base/signal.h"
 #include "ui/view.h"
 
-namespace cutefish::ui {
+namespace nord::ui {
 class DialogButton;
 class Label;
 class Window;
@@ -21,14 +21,14 @@ class PermissionPrompt
 {
 public:
     // What a kind shows between the header and the buttons, and its wording.
-    class Content : public cutefish::ui::View
+    class Content : public nord::ui::View
     {
     public:
         virtual std::string title() const = 0;
         virtual std::string description() const = 0;
         virtual std::string accept() const = 0;
         virtual bool ready() const = 0;
-        virtual cutefish::base::dbus::VariantMap details() const = 0;
+        virtual nord::base::dbus::VariantMap details() const = 0;
         // Sets its own text again, in the session's new language.
         virtual void retranslate() = 0;
 
@@ -40,7 +40,7 @@ public:
     static bool supports(const std::string &kind);
 
     PermissionPrompt(const std::string &kind, const std::string &appId, const std::string &parentWindow,
-                     const cutefish::base::dbus::VariantMap &options, cutefish::base::dbus::MethodCall call);
+                     const nord::base::dbus::VariantMap &options, nord::base::dbus::MethodCall call);
     // Replies "failed" when nothing answered yet.
     ~PermissionPrompt();
 
@@ -49,14 +49,14 @@ public:
 
     std::string caller() const { return m_call.message().sender(); }
     // Dismisses the prompt once the caller leaves the bus.
-    void watchCaller(cutefish::base::dbus::Connection *bus);
+    void watchCaller(nord::base::dbus::Connection *bus);
     void show();
     void dismiss();
 
     void allow();
     void deny();
 
-    cutefish::ui::Window *window() const { return m_window.get(); }
+    nord::ui::Window *window() const { return m_window.get(); }
     Content *content() const { return m_content; }
 
     // Answered or dismissed: the prompt can go.
@@ -73,20 +73,20 @@ public:
 
 private:
     void retranslate();
-    void reply(uint32_t response, const cutefish::base::dbus::VariantMap &results);
+    void reply(uint32_t response, const nord::base::dbus::VariantMap &results);
 
-    cutefish::base::dbus::MethodCall m_call;
+    nord::base::dbus::MethodCall m_call;
     std::string m_kindIcon;
     std::string m_parentWindow;
     Application m_application;
     bool m_finished = false;
-    cutefish::base::dbus::NameWatch m_callerWatch;
-    std::unique_ptr<cutefish::ui::Window> m_window;
+    nord::base::dbus::NameWatch m_callerWatch;
+    std::unique_ptr<nord::ui::Window> m_window;
     std::unique_ptr<Content> m_ownedContent;
     Content *m_content = nullptr;
-    cutefish::ui::Label *m_title = nullptr;
-    cutefish::ui::Label *m_description = nullptr;
-    cutefish::ui::DialogButton *m_cancel = nullptr;
-    cutefish::ui::DialogButton *m_accept = nullptr;
-    cutefish::base::Subscription m_languageChanged;
+    nord::ui::Label *m_title = nullptr;
+    nord::ui::Label *m_description = nullptr;
+    nord::ui::DialogButton *m_cancel = nullptr;
+    nord::ui::DialogButton *m_accept = nullptr;
+    nord::base::Subscription m_languageChanged;
 };

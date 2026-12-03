@@ -92,7 +92,7 @@ private:
 
 DdcWorker::DdcWorker(Probed probed)
     : m_probed(std::move(probed))
-    , m_loop(cutefish::base::EventLoop::current()->handle())
+    , m_loop(nord::base::EventLoop::current()->handle())
     , m_thread([this] { run(); })
 {
 }

@@ -21,10 +21,10 @@
 #include <utility>
 #include <unistd.h>
 
-namespace cutefish::core::language {
+namespace nord::core::language {
 
-namespace base = cutefish::base;
-namespace strings = cutefish::base::strings;
+namespace base = nord::base;
+namespace strings = nord::base::strings;
 
 static void removeDuplicates(std::vector<std::string>& list)
 {
@@ -288,4 +288,4 @@ void apply(Environment& environment)
     language::apply(environment, preferredLanguages(), region());
 }
 
-} // namespace cutefish::core::language
+} // namespace nord::core::language

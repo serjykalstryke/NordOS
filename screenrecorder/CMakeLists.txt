@@ -46,7 +46,7 @@ endforeach()
 
 target_include_directories(cutefish-screenrecorder PRIVATE ${protocol_dir})
 target_link_libraries(cutefish-screenrecorder PRIVATE
-    Cutefish::ToolkitBase
+    Nord::ToolkitBase
     PkgConfig::WaylandClient
     PkgConfig::Gbm
     PkgConfig::FFmpeg

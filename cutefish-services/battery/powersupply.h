@@ -20,8 +20,8 @@ class PowerSupply
 {
 public:
     // UPower on `system`; the batteries, taken together, are published on `session`.
-    PowerSupply(cutefish::base::dbus::Connection *system, cutefish::base::dbus::Connection *session,
-                cutefish::base::Settings &settings);
+    PowerSupply(nord::base::dbus::Connection *system, nord::base::dbus::Connection *session,
+                nord::base::Settings &settings);
     ~PowerSupply();
 
     PowerSupply(const PowerSupply &) = delete;
@@ -31,26 +31,26 @@ public:
     bool hasLid() const { return m_hasLid; }
     bool lidClosed() const { return m_lidClosed; }
 
-    cutefish::base::Signal<> powerSourceChanged;
-    cutefish::base::Signal<> lidPresenceChanged;
-    cutefish::base::Signal<> lidChanged;
+    nord::base::Signal<> powerSourceChanged;
+    nord::base::Signal<> lidPresenceChanged;
+    nord::base::Signal<> lidChanged;
 
 private:
     void load();
-    void readFlags(const cutefish::base::dbus::VariantMap &values);
+    void readFlags(const nord::base::dbus::VariantMap &values);
     bool isBattery(const std::string &path) const;
     void addBattery(const std::string &path);
     void removeBattery(const std::string &path);
     void publishBatteries();
 
-    cutefish::base::dbus::Connection *m_system;
-    cutefish::base::dbus::Connection *m_session;
-    cutefish::base::Settings &m_settings;
-    cutefish::base::dbus::Proxy m_upower;
-    cutefish::base::dbus::PendingCall m_activation;
-    cutefish::base::dbus::NameWatch m_upowerWatch;
+    nord::base::dbus::Connection *m_system;
+    nord::base::dbus::Connection *m_session;
+    nord::base::Settings &m_settings;
+    nord::base::dbus::Proxy m_upower;
+    nord::base::dbus::PendingCall m_activation;
+    nord::base::dbus::NameWatch m_upowerWatch;
     std::string m_upowerOwner;
-    std::vector<cutefish::base::dbus::Match> m_matches;
+    std::vector<nord::base::dbus::Match> m_matches;
     // The UPower device paths of the batteries that power the computer.
     std::set<std::string> m_batteries;
     std::unique_ptr<Battery> m_published;

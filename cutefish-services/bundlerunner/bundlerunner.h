@@ -16,7 +16,7 @@ class InstallDialog;
 class BundleRunner
 {
 public:
-    explicit BundleRunner(cutefish::base::dbus::Connection *session);
+    explicit BundleRunner(nord::base::dbus::Connection *session);
     ~BundleRunner();
 
     BundleRunner(const BundleRunner &) = delete;
@@ -35,10 +35,10 @@ private:
     void setUnavailable();
     void dialogDone();
 
-    cutefish::base::dbus::Connection *m_session;
-    std::unique_ptr<cutefish::base::dbus::Object> m_object;
+    nord::base::dbus::Connection *m_session;
+    std::unique_ptr<nord::base::dbus::Object> m_object;
     std::unique_ptr<InstallDialog> m_dialog;
     std::string m_path;
     bool m_installable = true;
-    cutefish::base::Subscription m_registryChanged;
+    nord::base::Subscription m_registryChanged;
 };

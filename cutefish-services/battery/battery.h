@@ -21,14 +21,14 @@ public:
     // The chargeState values of org.cutefish.Services.Battery.
     enum ChargeState { NoCharge, Charging, Discharging, FullyCharged };
 
-    Battery(cutefish::base::dbus::Connection *system, cutefish::base::Settings &settings);
+    Battery(nord::base::dbus::Connection *system, nord::base::Settings &settings);
     ~Battery();
 
     Battery(const Battery &) = delete;
     Battery &operator=(const Battery &) = delete;
 
     // org.cutefish.Services.Battery at /org/cutefish/Services/Battery.
-    bool publish(cutefish::base::dbus::Connection *session);
+    bool publish(nord::base::dbus::Connection *session);
 
     // The UPower device paths of the batteries summed up.
     void setBatteries(std::vector<std::string> paths);
@@ -55,15 +55,15 @@ private:
     void update();
     std::string lastChargedTime() const;
 
-    cutefish::base::dbus::Connection *m_system;
-    cutefish::base::Settings &m_settings;
-    cutefish::base::dbus::Proxy m_device;
-    cutefish::base::dbus::Match m_propertiesChanged;
-    cutefish::base::dbus::Match m_prepareForSleep;
-    std::unique_ptr<cutefish::base::dbus::Object> m_object;
+    nord::base::dbus::Connection *m_system;
+    nord::base::Settings &m_settings;
+    nord::base::dbus::Proxy m_device;
+    nord::base::dbus::Match m_propertiesChanged;
+    nord::base::dbus::Match m_prepareForSleep;
+    std::unique_ptr<nord::base::dbus::Object> m_object;
     Reading m_reading;
     std::vector<std::string> m_batteries;
-    std::vector<cutefish::base::dbus::Match> m_batteryMatches;
+    std::vector<nord::base::dbus::Match> m_batteryMatches;
     // Each battery's ChargeThresholdEnabled, by device path.
     std::map<std::string, bool> m_batteryThresholds;
 

@@ -21,7 +21,7 @@ set(SOURCES
 add_executable(${TARGET} ${SOURCES})
 target_link_libraries(${TARGET}
         cutefish-core-common
-        Cutefish::ToolkitBase
+        Nord::ToolkitBase
         PkgConfig::Systemd
 )
 

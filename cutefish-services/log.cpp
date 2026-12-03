@@ -5,9 +5,9 @@
 
 namespace services {
 
-const cutefish::base::LogCategory &log()
+const nord::base::LogCategory &log()
 {
-    static const cutefish::base::LogCategory category("cutefish.services");
+    static const nord::base::LogCategory category("cutefish.services");
     return category;
 }
 

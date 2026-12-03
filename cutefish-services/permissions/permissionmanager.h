@@ -14,7 +14,7 @@ class PermissionPrompt;
 class PermissionManager
 {
 public:
-    explicit PermissionManager(cutefish::base::dbus::Connection *session);
+    explicit PermissionManager(nord::base::dbus::Connection *session);
     ~PermissionManager();
 
     PermissionManager(const PermissionManager &) = delete;
@@ -29,11 +29,11 @@ public:
 private:
     // Replies (response, results): 0 allowed, 1 denied or dismissed, 2 failed.
     // results carries whatever the kind's content chose.
-    void prompt(cutefish::base::dbus::MethodCall &call);
-    void dismiss(cutefish::base::dbus::MethodCall &call);
+    void prompt(nord::base::dbus::MethodCall &call);
+    void dismiss(nord::base::dbus::MethodCall &call);
     void remove(const std::string &token);
 
-    cutefish::base::dbus::Connection *m_session;
-    std::unique_ptr<cutefish::base::dbus::Object> m_object;
+    nord::base::dbus::Connection *m_session;
+    std::unique_ptr<nord::base::dbus::Object> m_object;
     std::map<std::string, std::unique_ptr<PermissionPrompt>> m_prompts;
 };

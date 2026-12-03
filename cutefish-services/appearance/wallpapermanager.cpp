@@ -9,8 +9,8 @@
 #include "base/paths.h"
 #include "base/strings.h"
 
-using namespace cutefish::base;
-using namespace cutefish::base::strings;
+using namespace nord::base;
+using namespace nord::base::strings;
 namespace fs = std::filesystem;
 
 // An absolute path, "." and ".." resolved by name, no trailing separator.

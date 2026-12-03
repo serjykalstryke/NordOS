@@ -21,13 +21,13 @@ class NightLight : public ScheduledFeature
 public:
     // `displayService` names the compositor's display service; tests run one
     // of their own.
-    explicit NightLight(cutefish::base::Settings &settings,
+    explicit NightLight(nord::base::Settings &settings,
                         Clock clock = ScheduleUtils::currentDateTime,
                         const std::string &displayService = "org.cutefish.DisplayConfig");
     ~NightLight() override;
 
     // org.cutefish.Services.NightLight at /org/cutefish/Services/NightLight.
-    bool publish(cutefish::base::dbus::Connection *bus);
+    bool publish(nord::base::dbus::Connection *bus);
 
     // The strength, from 0 to 1.
     double temperature() const { return m_temperature; }
@@ -43,8 +43,8 @@ public:
     // Ends by itself when `caller`, a bus name, leaves the bus.
     void setPreview(bool preview, const std::string &caller = {});
 
-    cutefish::base::Signal<double> temperatureChanged;
-    cutefish::base::Signal<bool> availableChanged;
+    nord::base::Signal<double> temperatureChanged;
+    nord::base::Signal<bool> availableChanged;
 
 protected:
     void showEnabled(std::chrono::milliseconds duration) override;
@@ -54,11 +54,11 @@ private:
     void sendToCompositor(std::chrono::milliseconds duration);
     void updateAvailable();
 
-    cutefish::display::DisplayClient m_display;
-    cutefish::base::dbus::Connection *m_bus = nullptr;
-    cutefish::base::dbus::NameWatch m_previewWatch;
-    std::unique_ptr<cutefish::base::dbus::Object> m_object;
-    std::vector<cutefish::base::Subscription> m_subscriptions;
+    nord::display::DisplayClient m_display;
+    nord::base::dbus::Connection *m_bus = nullptr;
+    nord::base::dbus::NameWatch m_previewWatch;
+    std::unique_ptr<nord::base::dbus::Object> m_object;
+    std::vector<nord::base::Subscription> m_subscriptions;
     double m_temperature = 0.5;
     bool m_available = false;
     bool m_previewing = false;

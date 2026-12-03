@@ -19,10 +19,10 @@
 #include "ui/theme.h"
 #include "ui/window.h"
 
-using namespace cutefish;
-using namespace cutefish::ui;
-using cutefish::i18n::format;
-using cutefish::i18n::tr;
+using namespace nord;
+using namespace nord::ui;
+using nord::i18n::format;
+using nord::i18n::tr;
 
 // Wide enough for the report, whose lines do not wrap.
 static constexpr double kWidth = 520;

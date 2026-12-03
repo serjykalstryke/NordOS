@@ -20,7 +20,7 @@ class WallpaperManager;
 class LoginBackground
 {
 public:
-    LoginBackground(WallpaperManager &wallpapers, cutefish::base::dbus::Connection *system);
+    LoginBackground(WallpaperManager &wallpapers, nord::base::dbus::Connection *system);
 
     LoginBackground(const LoginBackground &) = delete;
     LoginBackground &operator=(const LoginBackground &) = delete;
@@ -29,10 +29,10 @@ private:
     void send();
 
     WallpaperManager &m_wallpapers;
-    cutefish::base::dbus::Connection *m_system;
+    nord::base::dbus::Connection *m_system;
     // A wallpaper, its type and its colour often change together: one send.
-    cutefish::base::Timer m_pending;
-    std::vector<cutefish::base::Subscription> m_subscriptions;
+    nord::base::Timer m_pending;
+    std::vector<nord::base::Subscription> m_subscriptions;
 };
 
 #endif // LOGINBACKGROUND_H

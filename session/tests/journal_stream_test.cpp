@@ -16,9 +16,9 @@
 #include "journalstream.h"
 #include "testutil.h"
 
-using cutefish::base::EventLoop;
-using cutefish::base::Process;
-using cutefish::base::file::TemporaryDirectory;
+using nord::base::EventLoop;
+using nord::base::Process;
+using nord::base::file::TemporaryDirectory;
 using sessiontest::runUntil;
 
 static ino_t inode(int fd)

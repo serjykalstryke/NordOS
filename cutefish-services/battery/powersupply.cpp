@@ -7,7 +7,7 @@
 
 #include "log.h"
 
-using namespace cutefish::base;
+using namespace nord::base;
 
 static bool flag(const dbus::VariantMap &values, const char *name, bool fallback)
 {

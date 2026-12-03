@@ -15,7 +15,7 @@
 
 #include <gtest/gtest.h>
 
-using namespace cutefish::base;
+using namespace nord::base;
 
 namespace {
 
@@ -68,7 +68,7 @@ TEST_F(DetachedCallTest, theAnswerArrivesAndTheCallbackGoes)
     std::optional<std::string> answer;
     dbus::Message echo = call("Echo");
     echo.append(std::string("pong"));
-    cutefish::core::callDetached(client.get(), echo, [alive, &answer](const dbus::Reply &reply) {
+    nord::core::callDetached(client.get(), echo, [alive, &answer](const dbus::Reply &reply) {
         answer = reply.value<std::string>();
     });
 
@@ -81,7 +81,7 @@ TEST_F(DetachedCallTest, aConnectionThatClosesFirstTakesTheCallWithIt)
 {
     auto alive = std::make_shared<int>(0);
     bool answered = false;
-    cutefish::core::callDetached(client.get(), call("Hold"), [alive, &answered](const dbus::Reply &) {
+    nord::core::callDetached(client.get(), call("Hold"), [alive, &answered](const dbus::Reply &) {
         answered = true;
     });
     ASSERT_TRUE(runUntil([&] { return !held.empty(); }));
@@ -94,7 +94,7 @@ TEST_F(DetachedCallTest, aConnectionThatClosesFirstTakesTheCallWithIt)
 TEST_F(DetachedCallTest, aCallWithoutAConnectionFailsAtOnce)
 {
     std::optional<dbus::Reply> answer;
-    cutefish::core::callDetached(nullptr, dbus::Message(), [&answer](const dbus::Reply &reply) {
+    nord::core::callDetached(nullptr, dbus::Message(), [&answer](const dbus::Reply &reply) {
         answer = reply;
     });
 

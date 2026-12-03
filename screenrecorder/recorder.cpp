@@ -13,14 +13,14 @@
 
 #include <wayland-client.h>
 
-using cutefish::base::Rect;
-using cutefish::base::RectF;
-using cutefish::base::Size;
+using nord::base::Rect;
+using nord::base::RectF;
+using nord::base::Size;
 
 // Buffer ids travel to the encoder with the session they belong to.
 static constexpr int kSessionStride = 1 << 16;
 
-Recorder::Recorder(const Options &options, cutefish::base::EventLoop &loop)
+Recorder::Recorder(const Options &options, nord::base::EventLoop &loop)
     : m_options(options)
     , m_loop(loop)
 {

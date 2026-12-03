@@ -15,16 +15,16 @@ namespace services {
 // Calls without keeping the pending call: `done` runs once the answer came,
 // however long the caller lives. Capture only what outlives the call.
 template<typename... Args>
-void callDetached(const cutefish::base::dbus::Proxy &proxy, const std::string &method,
-                  std::function<void(const cutefish::base::dbus::Reply &)> done, const Args &...args)
+void callDetached(const nord::base::dbus::Proxy &proxy, const std::string &method,
+                  std::function<void(const nord::base::dbus::Reply &)> done, const Args &...args)
 {
-    cutefish::base::dbus::Connection *connection = proxy.connection();
-    cutefish::base::dbus::Message call;
+    nord::base::dbus::Connection *connection = proxy.connection();
+    nord::base::dbus::Message call;
     if (connection) {
         call = connection->newMethodCall(proxy.service(), proxy.path(), proxy.interface(), method);
         call.append(args...);
     }
-    cutefish::core::callDetached(connection, call, std::move(done));
+    nord::core::callDetached(connection, call, std::move(done));
 }
 
 } // namespace services

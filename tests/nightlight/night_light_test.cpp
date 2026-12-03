@@ -17,8 +17,8 @@
 #include "scheduleutils.h"
 #include "support/wait.h"
 
-using namespace cutefish::base;
-using namespace cutefish::display;
+using namespace nord::base;
+using namespace nord::display;
 using namespace ScheduleUtils;
 using namespace std::chrono;
 using namespace std::chrono_literals;

@@ -7,7 +7,7 @@
 #include <cmath>
 
 using namespace std::chrono_literals;
-using namespace cutefish::base;
+using namespace nord::base;
 
 // kManualAnimationDuration.
 static constexpr std::chrono::milliseconds kManualDuration = 1s;

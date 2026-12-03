@@ -10,10 +10,10 @@
 
 #include "base/i18n.h"
 
-using namespace cutefish::base;
-using cutefish::i18n::format;
-using cutefish::i18n::tr;
-using cutefish::i18n::trNoop;
+using namespace nord::base;
+using nord::i18n::format;
+using nord::i18n::tr;
+using nord::i18n::trNoop;
 
 static constexpr auto s_lastChargedPercentKey = "Battery/LastChargedPercent";
 static constexpr auto s_lastChargedSecsKey = "Battery/LastChargedSecs";

@@ -18,10 +18,10 @@
 #include <tuple>
 #include <unistd.h>
 
-namespace dbus = cutefish::base::dbus;
-namespace strings = cutefish::base::strings;
+namespace dbus = nord::base::dbus;
+namespace strings = nord::base::strings;
 
-static const cutefish::base::LogCategory kLog("cutefish.locales");
+static const nord::base::LogCategory kLog("cutefish.locales");
 
 static constexpr char kAction[] = "org.cutefish.locales.generate";
 
@@ -95,7 +95,7 @@ bool LocalesService::isSupported(const std::string &name) const
 {
     if (!isWellFormed(name))
         return false;
-    const std::optional<std::string> supported = cutefish::base::file::read(m_paths.supported);
+    const std::optional<std::string> supported = nord::base::file::read(m_paths.supported);
     if (!supported)
         return false;
     bool listed = false;
@@ -122,7 +122,7 @@ bool LocalesService::isGenerated(const std::string &name) const
 
 bool LocalesService::enableInLocaleGen(const std::string &name) const
 {
-    const std::optional<std::string> contents = cutefish::base::file::read(m_paths.localeGen);
+    const std::optional<std::string> contents = nord::base::file::read(m_paths.localeGen);
     if (!contents)
         return ::access(m_paths.localeGen.c_str(), F_OK) != 0;
 
@@ -189,7 +189,7 @@ void LocalesService::generate(dbus::MethodCall &call)
     check.append(subject, std::string(kAction), std::map<std::string, std::string>(), uint32_t(0), std::string());
 
     ++m_pendingAuthorizations;
-    cutefish::core::callDetached(
+    nord::core::callDetached(
             m_bus, check,
             [this, request, names](const dbus::Reply &reply) mutable {
                 --m_pendingAuthorizations;
@@ -237,11 +237,11 @@ void LocalesService::runNext()
     }
     arguments.push_back(name);
 
-    m_localedef = std::make_unique<cutefish::base::Process>();
+    m_localedef = std::make_unique<nord::base::Process>();
     // localedef exits non-zero for warnings it was told to ignore; what it
     // wrote decides.
     m_localedef->onFinished = [this, name](int, bool) {
-        cutefish::base::EventLoop::current()->post([this, name] {
+        nord::base::EventLoop::current()->post([this, name] {
             m_localedef.reset();
             if (!isGenerated(name)) {
                 CF_WARNING(kLog) << "cutefish-locales: localedef did not generate" << name;

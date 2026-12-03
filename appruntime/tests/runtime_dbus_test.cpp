@@ -18,7 +18,7 @@
 
 #include <gtest/gtest.h>
 
-using namespace cutefish::base;
+using namespace nord::base;
 
 static constexpr char kService[] = "org.cutefish.AppRuntime";
 static constexpr char kPath[] = "/AppRuntime";
