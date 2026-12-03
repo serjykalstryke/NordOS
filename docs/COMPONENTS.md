@@ -1,0 +1,143 @@
+# Nord Software — Project Inventory
+
+Updated December 3, 2026.
+
+This document defines the current Nord Software project organization,
+component responsibilities and development direction.
+
+Repository adoption does not imply completion of native migration.
+
+## Operating systems
+
+| Repository | Responsibility | Status |
+| --- | --- | --- |
+| [NordOS](https://github.com/serjykalstryke/NordOS) | General-purpose operating system and development platform | Active native development |
+| [TypewriterOS](https://github.com/serjykalstryke/TypewriterOS) | Dedicated writing operating system | Hardware-validated preview |
+
+## Development infrastructure
+
+| Repository | Responsibility | Status |
+| --- | --- | --- |
+| [NordToolkit](https://github.com/serjykalstryke/NordToolkit) | Native and cross-platform application toolkit | 1.0 Preview 1 released |
+| [NordFramework](https://github.com/serjykalstryke/NordFramework) | Shared system interfaces and service clients | Native client migration underway |
+
+## System infrastructure
+
+| Repository | Responsibility | Status |
+| --- | --- | --- |
+| [NordCompositor](https://github.com/serjykalstryke/NordCompositor) | Graphical composition, window management and desktop infrastructure | Active Nord integration |
+| NordInstaller | Native graphical operating-system installation | Native prototype; private repository |
+| [NordDisplayManager](https://github.com/serjykalstryke/NordDisplayManager) | Authentication and graphical session management | Transitional implementation |
+| [NordComputerUse](https://github.com/serjykalstryke/NordComputerUse) | Authorized graphical automation | Transitional implementation |
+| [NordDesktopPortal](https://github.com/serjykalstryke/NordDesktopPortal) | Desktop interoperability and resource mediation | Transitional implementation |
+| [NordIcons](https://github.com/serjykalstryke/NordIcons) | Shared graphical iconography | Native visual migration planned |
+| [NordBootTheme](https://github.com/serjykalstryke/NordBootTheme) | Startup and shutdown presentation | Native visual migration planned |
+
+## First-party applications
+
+| Repository | Responsibility | Status |
+| --- | --- | --- |
+| [NordWrite](https://github.com/serjykalstryke/NordWrite) | Creative writing and manuscript development | Native preview released |
+| [NordSettings](https://github.com/serjykalstryke/NordSettings) | Operating-system configuration | Native Toolkit integration underway |
+| [NordFiles](https://github.com/serjykalstryke/NordFiles) | User-facing file and content management | Native migration planned |
+| [NordSoftwareCenter](https://github.com/serjykalstryke/NordSoftwareCenter) | Software discovery, installation and management | Independent fork established |
+| [NordTerminal](https://github.com/serjykalstryke/NordTerminal) | Terminal emulation | Native migration planned |
+| [NordCalculator](https://github.com/serjykalstryke/NordCalculator) | Everyday calculations | Native migration planned |
+| [NordVideo](https://github.com/serjykalstryke/NordVideo) | Multimedia playback | Native migration planned |
+| [NordTextEditor](https://github.com/serjykalstryke/NordTextEditor) | Plain-text editing | Native migration planned |
+
+## Planned distribution infrastructure
+
+The following project names describe the intended repository
+organization. Independent repositories have not yet been established.
+
+| Project | Responsibility |
+| --- | --- |
+| NordPackaging | Build, compose and publish versioned software distributions |
+| NordPackageManager | Package identities, dependency resolution, installation and removal |
+| NordUpdateService | Coordinated application, subsystem and operating-system updates and recovery |
+
+Nord Software Center will consume the appropriate software
+management service interfaces rather than maintain its own
+independent privileged installation architecture.
+
+## Planned subsystem infrastructure
+
+| Project | Responsibility | Status |
+| --- | --- | --- |
+| NordLinuxSubsystem | Managed Linux application execution environments | Existing compatibility runtime foundation; independent project planned |
+| NordWindowsSubsystem | Managed Windows application compatibility | Planned |
+| NordDarwinSubsystem | Managed macOS application compatibility | Planned |
+
+Nord Subsystems will provide coherent, versioned execution
+environments within Application Space.
+
+Implementation technologies and compatibility contracts
+remain subject to architectural design and validation.
+
+The native Nord execution environment remains distinct
+from foreign application compatibility environments.
+
+## Online services
+
+| Project | Responsibility | Status |
+| --- | --- | --- |
+| NordCloud | Shared accounts, document synchronization and future online services | Reference implementation currently maintained alongside Nord Write |
+
+Nord Cloud will become an independently maintained service
+project when its existing implementation and consumers
+have been separated through versioned service contracts.
+
+## Transitional repositories
+
+These repositories are retained while their responsibilities
+and active dependencies are resolved.
+
+| Repository | Intended disposition |
+| --- | --- |
+| [packaging](https://github.com/serjykalstryke/packaging) | Replace with native Nord distribution infrastructure |
+| [qt-plugins](https://github.com/serjykalstryke/qt-plugins) | Evaluate for Linux subsystem interoperability |
+| [cutefish-installer](https://github.com/serjykalstryke/cutefish-installer) | Retire after native installer replacement is validated |
+| [getting-started](https://github.com/serjykalstryke/getting-started) | Consolidate relevant documentation into NordOS |
+
+Retirement requires dependency reconciliation and validation
+of replacement functionality.
+
+No inherited repository should be deleted merely because
+its implementation or naming is transitional.
+
+## Independent community projects
+
+[Cutefish App Center](https://github.com/serjykalstryke/cutefish-app-center)
+remains a separate community project.
+
+Nord Software Center was established independently from its
+source history. Cutefish App Center is not a transitional Nord
+repository and is excluded from the Nord migration program.
+
+## Repository conventions
+
+- Use PascalCase for Nord Software repository names.
+- Prefer lowercase hyphenated executable and package names.
+- Maintain independent component versioning.
+- Record exact dependency revisions for validated system builds.
+- Separate native and transitional execution dependencies.
+- Preserve upstream history, attribution and licensing.
+- Distinguish working implementation from intended architecture.
+- Migrate internal identifiers through validated engineering
+  changes rather than indiscriminate text replacement.
+
+## Historical inventory and release provenance
+
+The original components.json records the inherited Cutefish
+baseline and is retained for historical and compatibility purposes.
+
+Historical release manifests record the exact components used
+for their respective milestones. They are not current development
+dependency lockfiles.
+
+See [the native development milestone](milestones/0.1.0-native-development.md)
+and its [component revisions](milestones/0.1.0-components.tsv).
+
+This inventory describes project organization. It is not a
+complete build manifest or an exhaustive dependency graph.
