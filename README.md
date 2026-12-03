@@ -294,6 +294,8 @@ will develop independently according to the needs of NordOS.
 
 ## Documentation
 
+- [Current Nord Software project inventory](docs/COMPONENTS.md)
+
 - [Native development milestone](docs/milestones/0.1.0-native-development.md)
 - [Native SDK profiles](implementations/nordos-desktop/distribution/development/sdk-upgrade-notes.md)
 - [Original project vision](docs/VISION.md)
