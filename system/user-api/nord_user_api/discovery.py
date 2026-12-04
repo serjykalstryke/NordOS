@@ -34,7 +34,25 @@ SYSTEM_APPLICATIONS = (
      "system-software-install"),
     ("cutefish-preview", "Preview",
      "image-viewer"),
+    ("cutefish-screenshot", "Screenshot",
+     "accessories-screenshot"),
 )
+
+
+# Explicitly trusted native service activation commands.
+# Never populated from arbitrary desktop entries.
+NATIVE_SERVICE_LAUNCHERS = {
+    "cutefish-screenshot": (
+        "/usr/bin/dbus-send",
+        (
+            "--session",
+            "--type=method_call",
+            "--dest=org.cutefish.Screenshot",
+            "/Screenshot",
+            "org.cutefish.Screenshot.startCaptureMode",
+        ),
+    ),
+}
 
 BLOCKED_EXECUTABLES = {
     "sh", "bash", "dash", "zsh", "fish",
@@ -238,7 +256,8 @@ def runtime_icon(root, backend, icon):
 
 
 def register(backend, identifier, name, environment,
-             source, icon, runtime=None, launcher=None):
+             source, icon, runtime=None, launcher=None,
+             launcher_arguments=None):
     """Create protected metadata for a discovered application."""
 
     if not IDENTIFIER.fullmatch(identifier):
@@ -297,13 +316,20 @@ def register(backend, identifier, name, environment,
             directory, directory=True
         )
 
+        command = shlex.quote(launcher)
+
+        if launcher_arguments is None:
+            command += ' "$@"'
+        else:
+            # Service activation uses a fixed command and does
+            # not accept additional caller-supplied arguments.
+            command = shlex.join(
+                [launcher, *launcher_arguments]
+            )
+
         atomic_write(
             directory / "launch",
-            (
-                "#!/bin/sh\nexec "
-                + shlex.quote(launcher)
-                + ' "$@"\n'
-            ).encode(),
+            ("#!/bin/sh\nexec " + command + "\n").encode(),
             mode=0o755
         )
 
@@ -367,6 +393,21 @@ def discover_native(api, catalog):
             ):
                 continue
 
+        launch_options = {"launcher": executable}
+
+        service = NATIVE_SERVICE_LAUNCHERS.get(identifier)
+
+        if service is not None:
+            launcher, arguments = service
+
+            if not host_executable(launcher):
+                continue
+
+            launch_options = {
+                "launcher": launcher,
+                "launcher_arguments": arguments,
+            }
+
         register(
             backend,
             identifier,
@@ -374,7 +415,7 @@ def discover_native(api, catalog):
             "nordos",
             f"preview-native:{identifier}",
             icon,
-            launcher=executable
+            **launch_options
         )
 
 
