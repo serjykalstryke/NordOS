@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+MANIFEST="$SCRIPT_DIR/native-sdk-packages.tsv"
+STAGE="$HOME/Development/NordToolkit-BuildSDK"
+PROFILE="/ApplicationSpace/NordOS/Development/SDKs/Profiles/Native"
+PACKAGE_DIR="$STAGE/packages"
+
+for path in "$MANIFEST" "$STAGE/usr" "$PACKAGE_DIR" "$PROFILE/usr"; do
+    test -e "$path" || {
+        echo "Missing required path: $path" >&2
+        exit 1
+    }
+done
+
+mapfile -t ROOT_PACKAGES < <(
+    awk 'NF && $1 !~ /^#/ {print $1}' "$MANIFEST"
+)
+
+PLAN="$PACKAGE_DIR/native-sdk-dependency-plan.txt"
+DOWNLOAD_DIR="$(mktemp -d)"
+trap 'rm -rf "$DOWNLOAD_DIR"' EXIT
+
+echo "=== Resolve SDK dependencies ==="
+
+apt-get -s --no-install-recommends install \
+    "${ROOT_PACKAGES[@]}" > "$PLAN"
+
+mapfile -t CANDIDATES < <(
+    {
+        printf '%s\n' "${ROOT_PACKAGES[@]}"
+        awk '$1 == "Inst" {print $2}' "$PLAN"
+    } | sort -u
+)
+
+TO_DOWNLOAD=()
+
+for package in "${CANDIDATES[@]}"; do
+    candidate="$(apt-cache policy "$package" |
+        awk '/Candidate:/ {print $2; exit}')"
+
+    [[ -n "$candidate" && "$candidate" != "(none)" ]] || {
+        echo "No package candidate: $package" >&2
+        exit 1
+    }
+
+    present=0
+
+    for deb in "$PACKAGE_DIR"/*.deb; do
+        [[ -f "$deb" ]] || continue
+
+        if [[ "$(dpkg-deb -f "$deb" Package)" == "$package" &&
+              "$(dpkg-deb -f "$deb" Version)" == "$candidate" ]]; then
+            present=1
+            break
+        fi
+    done
+
+    if (( present == 0 )); then
+        TO_DOWNLOAD+=("$package")
+    fi
+done
+
+echo "Packages requiring download: ${#TO_DOWNLOAD[@]}"
+
+if (( ${#TO_DOWNLOAD[@]} > 0 )); then
+    (
+        cd "$DOWNLOAD_DIR"
+        apt download "${TO_DOWNLOAD[@]}"
+    )
+
+    for deb in "$DOWNLOAD_DIR"/*.deb; do
+        [[ -f "$deb" ]] || continue
+
+        package="$(dpkg-deb -f "$deb" Package)"
+
+        dpkg-deb -x "$deb" "$STAGE"
+
+        for old in "$PACKAGE_DIR"/*.deb; do
+            [[ -f "$old" ]] || continue
+
+            if [[ "$(dpkg-deb -f "$old" Package)" == "$package" ]]; then
+                rm -f "$old"
+            fi
+        done
+
+        install -m644 "$deb" "$PACKAGE_DIR/$(basename "$deb")"
+    done
+fi
+
+install -m644 "$MANIFEST" "$STAGE/native-sdk-packages.tsv"
+
+echo "=== Synchronize Native SDK ==="
+
+sudo rsync -a \
+    --chown=root:root \
+    --chmod=go-w \
+    "$STAGE/usr/" "$PROFILE/usr/"
+
+echo "=== Update dependency provenance ==="
+
+(
+    cd "$STAGE"
+    find ./packages -type f -name '*.deb' -print0 |
+        sort -z | xargs -0 -r sha256sum
+) | sudo tee "$PROFILE/dependency-packages.sha256" >/dev/null
+
+(
+    cd "$PROFILE"
+    find usr -type f -print0 |
+        sort -z | xargs -0 -r sha256sum
+) | sudo tee "$PROFILE/sdk-files.sha256" >/dev/null
+
+sudo install -o root -g root -m644 \
+    "$MANIFEST" "$PROFILE/native-sdk-packages.tsv"
+
+echo "=== Verify Native SDK ==="
+
+test -f "$PROFILE/usr/include/xf86drm.h"
+test -f "$PROFILE/usr/include/security/pam_appl.h"
+test -f "$PROFILE/usr/lib/x86_64-linux-gnu/libpam.so"
+
+nord-dev --profile native pkg-config \
+    --exists libseat libdrm gbm libinput libudev
+
+nord-dev --profile native pkg-config \
+    --modversion libseat libdrm gbm libinput libudev
+
+echo "NATIVE SDK DEPENDENCIES PROVISIONED"

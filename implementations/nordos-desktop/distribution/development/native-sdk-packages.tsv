@@ -1,0 +1,51 @@
+# Native SDK package manifest
+# Package names are Debian Trixie package identifiers.
+
+# Existing Nord Toolkit dependencies
+libwayland-dev
+wayland-protocols
+libegl-dev
+libgles-dev
+libxkbcommon-dev
+libsystemd-dev
+libfontconfig-dev
+libfreetype-dev
+libharfbuzz-dev
+libicu-dev
+libpng-dev
+libjpeg62-turbo-dev
+zlib1g-dev
+libexpat1-dev
+libwebp-dev
+libtiff-dev
+libheif-dev
+libjxl-dev
+libgtest-dev
+
+# Native compositor dependencies
+libseat-dev
+libseat1
+libdrm-dev
+libdrm2
+libgbm-dev
+libgbm1
+libinput-dev
+libinput10
+libudev-dev
+libudev1
+
+# PAM development and runtime libraries
+libpam0g-dev
+libpam0g
+
+# XCB compositor dependencies
+libxcb1-dev
+libxcb1
+libxcb-composite0-dev
+libxcb-composite0
+libxcb-xfixes0-dev
+libxcb-xfixes0
+libxcb-shape0-dev
+libxcb-shape0
+libxcb-sync-dev
+libxcb-sync1
