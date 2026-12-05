@@ -5,6 +5,8 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <iostream>
 #include <optional>
 #include <string>
@@ -63,6 +65,27 @@ int main()
 
         loop.run();
 
+        return result;
+    };
+
+
+    auto requestFileCapability = [&]()
+        -> std::optional<UserApiClient::Result>
+    {
+        std::optional<UserApiClient::Result> result;
+
+        if (!client.requestCapability(
+                "documents.read",
+                "file",
+                "read",
+                "once",
+                [&](auto response) {
+                    result = std::move(response);
+                    loop.quit();
+                }))
+            return std::nullopt;
+
+        loop.run();
         return result;
     };
 
@@ -138,6 +161,67 @@ int main()
         std::cerr << "Large native export failed.\n";
         return 8;
     }
+
+
+    auto rejectedCapability = requestFileCapability();
+
+    if (!rejectedCapability || rejectedCapability->ok ||
+        rejectedCapability->error !=
+            "Resource selection or authorization denied.") {
+        std::cerr << "Capability denial failed.\n";
+        return 9;
+    }
+
+    auto selected = requestFileCapability();
+
+    if (!selected || !selected->ok ||
+        !selected->data["approved"].toBool() ||
+        !selected->data["provisioned"].toBool()) {
+        std::cerr << "Capability provisioning failed: "
+                  << (selected ? selected->error : "No response")
+                  << "\n";
+        return 10;
+    }
+
+    const auto selectedPath =
+        selected->data["path"].toString();
+
+    if (selectedPath.rfind(
+            "/run/nord/user-space/Session/", 0) != 0) {
+        std::cerr << "Invalid Session resource path.\n";
+        return 11;
+    }
+
+    std::ifstream input(selectedPath);
+
+    if (!input.is_open()) {
+        std::cerr << "Authorized file could not be opened.\n";
+        return 12;
+    }
+
+    const std::string contents(
+        (std::istreambuf_iterator<char>(input)),
+        std::istreambuf_iterator<char>());
+
+    if (contents != "NordOS native capability probe") {
+        std::cerr << "Unexpected resource contents.\n";
+        return 13;
+    }
+
+    input.close();
+
+    std::fstream writable(
+        selectedPath,
+        std::ios::in | std::ios::out
+    );
+
+    if (writable.is_open()) {
+        std::cerr << "Read-only grant permits writing.\n";
+        return 14;
+    }
+
+    std::cout
+        << "Native resource capability validated.\n";
 
     std::cout
         << "Native C++ sealed document transport validated.\n";

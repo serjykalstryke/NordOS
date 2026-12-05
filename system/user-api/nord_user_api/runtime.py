@@ -63,7 +63,7 @@ def authorized_services(user_api, app):
             filename=""
         )
 
-        if user_api.authorizer(permission) is True:
+        if user_api.permission_manager.authorize(permission):
             granted.append(service)
 
     return tuple(granted)
@@ -83,7 +83,7 @@ def authorized_outbound(user_api, app):
         filename=""
     )
 
-    return user_api.authorizer(permission) is True
+    return user_api.permission_manager.authorize(permission)
 
 
 def launch_isolated(
@@ -132,19 +132,36 @@ def launch_isolated(
     services = authorized_services(user_api, app)
     outbound = authorized_outbound(user_api, app)
 
-    exit_code = run_confined_session(
-        user_api,
-        backend.kernel_api,
+    from .resource_grants import ExecutionIdentity
+    from .linux_resource_execution import LinuxResourceExecution
+
+    if user_api.permission_manager is None:
+        raise BackendError(
+            "Resource permission manager unavailable."
+        )
+
+    identity = ExecutionIdentity.create(app["id"])
+
+    with LinuxResourceExecution(
         app["id"],
-        payload,
-        launcher.relative_to(payload),
-        data,
-        arguments,
-        graphical=graphical,
-        gpu=graphical,
-        services=services,
-        outbound=outbound
-    )
+        identity=identity,
+        permission_manager=user_api.permission_manager,
+    ) as execution:
+        exit_code = run_confined_session(
+            user_api,
+            backend.kernel_api,
+            app["id"],
+            payload,
+            launcher.relative_to(payload),
+            data,
+            arguments,
+            graphical=graphical,
+            gpu=graphical,
+            services=services,
+            outbound=outbound,
+            execution_identity=identity,
+            execution=execution,
+        )
 
     return {
         "application": app["id"],

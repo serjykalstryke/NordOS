@@ -240,7 +240,8 @@ class LinuxKernelAdapter:
         graphical=False,
         gpu=False,
         services=(),
-        outbound=False
+        outbound=False,
+        resource_identities=None
     ):
         from .linux_confinement import execute_confined
 
@@ -253,7 +254,9 @@ class LinuxKernelAdapter:
             graphical=graphical,
             gpu=gpu,
             services=services,
-            outbound=outbound
+            outbound=outbound,
+            **({"resource_identities": resource_identities}
+               if resource_identities is not None else {})
         )
 
 

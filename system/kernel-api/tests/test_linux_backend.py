@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import plistlib
+import socket
 import tempfile
 import unittest
 
@@ -155,7 +156,7 @@ class LinuxBackendTest(unittest.TestCase):
         from nord_user_api.resource_grants import ExecutionIdentity
 
         def resource_scope(application, *args, **kwargs):
-            identity = ExecutionIdentity.create(application)
+            identity = kwargs["identity"]
 
             persistent = (
                 "org.nordos.Resources.a"
@@ -229,6 +230,158 @@ class LinuxBackendTest(unittest.TestCase):
         self.assertEqual(
             execute.call_args.args[2], expected
         )
+
+    def test_generic_linux_application_receives_user_api_channel(self):
+        backend = self.api.backends["linux"]
+
+        app = {
+            "id": "test.linux",
+            "architecture": "amd64",
+            "runtime": "Debian",
+            "executable": "/usr/bin/test",
+            "arguments": (),
+            "graphical": False,
+            "outbound": False,
+            "nested_userns": False,
+        }
+
+        observed = {}
+
+        def execute(*args, **kwargs):
+            channel = kwargs.get("request_channel")
+
+            self.assertIsInstance(channel, socket.socket)
+            self.assertEqual(channel.family, socket.AF_UNIX)
+            self.assertEqual(
+                channel.getsockopt(
+                    socket.SOL_SOCKET,
+                    socket.SO_TYPE
+                ),
+                socket.SOCK_SEQPACKET
+            )
+
+            observed["channel"] = True
+            return 0
+
+        with patch.object(
+            backend,
+            "verify_registration",
+            return_value=app
+        ), patch.object(
+            backend.kernel_api,
+            "architecture",
+            return_value="amd64"
+        ), patch.object(
+            backend.kernel_api,
+            "execute_linux_runtime",
+            side_effect=execute
+        ):
+            result = backend.launch(
+                app,
+                home=self.home,
+                resource_access=False,
+                permission_manager=self.api.permission_manager,
+                user_api=self.api
+            )
+
+        self.assertEqual(result["exit_code"], 0)
+        self.assertTrue(observed.get("channel"))
+
+    def test_resource_lifecycle_unwinds_after_application_failure(self):
+        from contextlib import contextmanager
+        from types import SimpleNamespace
+
+        events = []
+        backend = self.api.backends["linux"]
+
+        @contextmanager
+        def resource_scope(application, *args, **kwargs):
+            events.append("resource-enter")
+
+            execution = SimpleNamespace(
+                identity=kwargs["identity"],
+                kernel_options=lambda: {
+                    "resource_identities": (
+                        "persistent-id",
+                        "session-id"
+                    )
+                }
+            )
+
+            try:
+                yield execution
+            finally:
+                events.append("resource-exit")
+
+        @contextmanager
+        def wayland_scope(identity):
+            events.append("wayland-enter")
+
+            try:
+                yield SimpleNamespace(
+                    endpoint=Path("/mock/wayland")
+                )
+            finally:
+                events.append("wayland-exit")
+
+        @contextmanager
+        def transfer_scope(execution, connection, home):
+            events.append("worker-enter")
+
+            try:
+                yield
+            finally:
+                events.append("worker-exit")
+
+        def fail_execution(*args, **kwargs):
+            self.assertIsInstance(
+                kwargs.get("request_channel"),
+                socket.socket
+            )
+
+            events.append("application-failed")
+
+            raise RuntimeError("Simulated application failure.")
+
+        with (
+            patch(
+                "nord_user_api.linux_resource_execution.LinuxResourceExecution",
+                side_effect=resource_scope
+            ),
+            patch(
+                "nord_user_api.wayland_execution.register_execution",
+                side_effect=wayland_scope
+            ),
+            patch(
+                "nord_user_api.file_transfer.file_transfer_worker",
+                side_effect=transfer_scope
+            ),
+            patch.object(
+                backend.kernel_api,
+                "architecture",
+                return_value="amd64"
+            ),
+            patch.object(
+                backend.kernel_api,
+                "execute_linux_runtime",
+                side_effect=fail_execution
+            )
+        ):
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "Simulated application failure"
+            ):
+                self.api.launch("chatgpt")
+
+        self.assertEqual(events, [
+            "resource-enter",
+            "wayland-enter",
+            "worker-enter",
+            "application-failed",
+            "worker-exit",
+            "wayland-exit",
+            "resource-exit",
+        ])
 
     def test_document_requires_future_connection(self):
         with self.assertRaises(BackendError):

@@ -20,6 +20,7 @@ from .trust import (
     assert_application_caller,
 )
 from .permissions import PermissionRequest, PermissionDenied, deny
+from .permission_manager import PermissionManager
 
 
 API_VERSION = 1
@@ -39,6 +40,7 @@ class UserAPI:
         self.backends = create_backends(application_space)
         self.documents = Documents(self.home)
         self.authorizer = authorizer if authorizer is not None else deny
+        self.permission_manager = PermissionManager(self.authorizer)
 
     def installed_applications(self):
         return installed_applications(self.backends)
@@ -201,7 +203,10 @@ class UserAPI:
                 app,
                 document=document,
                 appliance=appliance,
-                home=self.home, resource_access=(app["id"] == "chatgpt")
+                home=self.home,
+                resource_access=True,
+                permission_manager=self.permission_manager,
+                user_api=self,
             )
 
         if app.get("runtime_profile") in ISOLATED_PROFILES:
@@ -245,7 +250,7 @@ class UserAPI:
         ):
             permission = PermissionRequest.from_request(request)
 
-            if self.authorizer(permission) is not True:
+            if not self.permission_manager.authorize(permission):
                 raise PermissionDenied(
                     "User Space access was not authorized."
                 )

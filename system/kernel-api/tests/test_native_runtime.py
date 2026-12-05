@@ -296,7 +296,88 @@ class NativeRuntimeTest(unittest.TestCase):
                 permission.filename != "denied.txt"
         )
 
-        result = self.api.launch("test.runtime")
+        from nord_user_api.document_portal import (
+            DocumentPortalAdapter,
+        )
+        from nord_user_api.resource_grants import (
+            ExecutionIdentity,
+        )
+
+        selected_file = (
+            self.documents / "capability-probe.txt"
+        )
+
+        selected_file.write_text(
+            "NordOS native capability probe"
+        )
+
+        adapter = DocumentPortalAdapter()
+
+        selection_identity = ExecutionIdentity.create(
+            "test.native.selector"
+        )
+
+        selection_grant = (
+            selection_identity.temporary_file_grant()
+        )
+
+        with selected_file.open("rb") as stream:
+            selection = adapter.export(
+                stream.fileno(),
+                selection_grant,
+            )
+
+        self.addCleanup(adapter.revoke, selection)
+
+        selected_path = (
+            adapter.view(selection_grant)
+            / selection.document_id
+            / selected_file.name
+        )
+
+        self.assertEqual(
+            selected_path.read_text(),
+            "NordOS native capability probe"
+        )
+
+        self.authorizer.select_file.side_effect = [
+            None,
+            str(selected_path),
+        ]
+
+        manager = self.api.permission_manager
+
+        with patch.object(
+            manager,
+            "provision_capability",
+            wraps=manager.provision_capability,
+        ) as provision:
+            result = self.api.launch("test.runtime")
+
+        self.assertEqual(provision.call_count, 2)
+
+        execution = provision.call_args.args[0]
+
+        self.assertEqual(
+            execution.identity.application,
+            "test.runtime"
+        )
+
+        self.assertFalse(
+            execution.adapter.list_connections(
+                execution.session.grant
+            )
+        )
+
+        self.assertEqual(
+            self.authorizer.select_file.call_count,
+            2
+        )
+
+        self.assertEqual(
+            selected_file.read_text(),
+            "NordOS native capability probe"
+        )
 
         self.assertEqual(result["exit_code"], 0)
 

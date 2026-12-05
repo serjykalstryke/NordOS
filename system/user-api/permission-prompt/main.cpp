@@ -4,11 +4,43 @@
 #include <ui/label.h>
 #include <ui/dialog_window.h>
 #include <ui/keys.h>
+#include <ui/file_chooser.h>
+#include <iostream>
 
 #include <memory>
 #include <string>
 
 namespace ui = nord::ui;
+
+
+static std::string jsonQuote(const std::string& value)
+{
+    const char* hex = "0123456789abcdef";
+    std::string result = "\"";
+
+    for (unsigned char c : value) {
+        switch (c) {
+        case '"': result += "\\\""; break;
+        case '\\': result += "\\\\"; break;
+        case '\b': result += "\\b"; break;
+        case '\f': result += "\\f"; break;
+        case '\n': result += "\\n"; break;
+        case '\r': result += "\\r"; break;
+        case '\t': result += "\\t"; break;
+        default:
+            if (c < 0x20) {
+                result += "\\u00";
+                result += hex[c >> 4];
+                result += hex[c & 0x0f];
+            } else {
+                result += static_cast<char>(c);
+            }
+        }
+    }
+
+    result += '"';
+    return result;
+}
 
 int main(int argc, char** argv)
 {
@@ -26,7 +58,10 @@ int main(int argc, char** argv)
     const bool sharing =
         operation == "resources.share";
 
-    if (!exporting && !sharing &&
+    const bool capability =
+        operation == "capabilities.request";
+
+    if (!exporting && !sharing && !capability &&
         operation != "documents.folders")
         return 2;
 
@@ -41,6 +76,7 @@ int main(int argc, char** argv)
     window.setSkipTaskbar(true);
 
     bool allowed = false;
+    std::string selectedPath;
     int decision = 1;
 
     auto content = std::make_unique<ui::Column>();
@@ -70,7 +106,9 @@ int main(int argc, char** argv)
     requester->setLayoutHints(fill);
 
     auto* explanation = content->addChild<ui::Label>(
-        sharing
+        capability
+            ? "The application is requesting a NordOS capability."
+            : sharing
             ? "Choose how this application may access your file."
             : exporting
             ? "The application wants to create a copy "
@@ -83,15 +121,19 @@ int main(int argc, char** argv)
     explanation->setLayoutHints(fill);
 
     auto* location = content->addChild<ui::Label>(
-        "Location: " + directory
+        capability
+            ? "Capability: " + directory
+            : "Location: " + directory
     );
 
     location->setWrap(true);
     location->setLayoutHints(fill);
 
-    if (exporting || sharing) {
+    if (exporting || sharing || capability) {
         auto* name = content->addChild<ui::Label>(
-            "Document: " + filename
+            capability
+                ? "Requested access: " + filename
+                : "Document: " + filename
         );
 
         name->setWrap(true);
@@ -159,11 +201,53 @@ int main(int argc, char** argv)
     window.setContentView(std::move(content));
     window.resize({460, 0});
     window.setFitsContentHeight(true);
-    window.show();
+        ui::FileChooser chooser(&window);
+
+    if (capability) {
+        chooser.setMode(ui::FileChooser::Mode::OpenFile);
+        chooser.setTitle(
+            "Choose a file to share with " + application
+        );
+        chooser.setModal(true);
+
+        chooser.onAccepted = [&](
+            const auto& paths, const auto&
+        ) {
+            if (paths.size() != 1 || paths.front().empty()) {
+                app.quit(1);
+                return;
+            }
+
+            selectedPath = paths.front();
+        };
+
+        chooser.onRejected = [&] {
+            app.quit(1);
+        };
+    }
+
+window.show();
+    if (capability)
+        chooser.open();
     deny->setFocus();
     window.activate();
 
     const int result = app.run();
+
+    if (capability) {
+        if (!allowed || result != 0 || selectedPath.empty())
+            return 1;
+
+        std::cout
+            << "{\"version\":1,\"approved\":true,\"path\":"
+            << jsonQuote(selectedPath)
+            << "}\n";
+
+        std::cout.flush();
+        return 0;
+    }
+
+
 
     if (sharing)
         return decision;

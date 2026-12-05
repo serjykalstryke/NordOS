@@ -369,7 +369,8 @@ class LinuxBackend(ApplicationBackend):
 
     def launch(
         self, app, document=None,
-        appliance=False, *, home=None, resource_access=False
+        appliance=False, *, home=None, resource_access=False,
+        permission_manager=None, user_api=None
     ):
         from .runtime import application_data
 
@@ -399,13 +400,20 @@ class LinuxBackend(ApplicationBackend):
         )
 
         from contextlib import nullcontext, ExitStack
+        from .resource_grants import ExecutionIdentity
+
+        identity = ExecutionIdentity.create(app["id"])
 
         if resource_access:
             from .linux_resource_execution import (
                 LinuxResourceExecution
             )
 
-            scope = LinuxResourceExecution(app["id"])
+            scope = LinuxResourceExecution(
+                app["id"],
+                identity=identity,
+                permission_manager=permission_manager,
+            )
         else:
             scope = nullcontext()
 
@@ -436,16 +444,32 @@ class LinuxBackend(ApplicationBackend):
                     )
                 )
 
-            exit_code = self.kernel_api.execute_linux_runtime(
-                app["runtime"],
-                app["executable"],
-                data,
-                app["arguments"],
-                graphical=app["graphical"],
-                outbound=app["outbound"],
-                nested_userns=app["nested_userns"],
-                **options
-            )
+            if user_api is None:
+                broker_scope = nullcontext(None)
+            else:
+                from .confined_session import brokered_channel
+
+                broker_scope = brokered_channel(
+                    user_api,
+                    app["id"],
+                    identity,
+                    execution=execution
+                )
+
+            with broker_scope as request_channel:
+                if request_channel is not None:
+                    options["request_channel"] = request_channel
+
+                exit_code = self.kernel_api.execute_linux_runtime(
+                    app["runtime"],
+                    app["executable"],
+                    data,
+                    app["arguments"],
+                    graphical=app["graphical"],
+                    outbound=app["outbound"],
+                    nested_userns=app["nested_userns"],
+                    **options
+                )
 
         return {
             "application": app["id"],

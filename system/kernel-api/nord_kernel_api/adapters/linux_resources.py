@@ -71,13 +71,13 @@ def resource_arguments(identities):
 
     return [
         "--dir", "/run/nord",
-        "--dir", "/run/nord/resources",
-
+        "--dir", "/run/nord/user-space",
+        "--dir", "/run/nord/user-space/Connections",
+        "--dir", "/run/nord/user-space/Session",
         "--bind",
         str(connections),
-        "/run/nord/resources/connections",
-
+        "/run/nord/user-space/Connections",
         "--ro-bind",
         str(temporary),
-        "/run/nord/resources/session",
+        "/run/nord/user-space/Session",
     ]

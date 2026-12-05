@@ -138,6 +138,32 @@ class DocumentPortalAdapter:
         grant.validate_descriptor(descriptor)
 
         flags = 0
+
+        from .resource_grants import (
+            GrantLifetime,
+            ResourceKind,
+            AccessMode,
+        )
+
+        # A file selected through the document portal is
+        # already exported. Reuse its document identifier
+        # while granting access to this execution identity.
+        if (
+            grant.lifetime != GrantLifetime.PERSISTENT
+            and grant.kind == ResourceKind.FILE
+            and grant.access == AccessMode.READ
+        ):
+            mount = (
+                Path("/run/user") / str(os.getuid()) / "doc"
+            )
+
+            if mount.is_mount():
+                if (
+                    os.fstat(descriptor).st_dev
+                    == mount.stat().st_dev
+                ):
+                    flags |= 1  # reuse_existing
+
         permissions = ["read"]
 
         if grant.lifetime == GrantLifetime.PERSISTENT:
@@ -164,6 +190,20 @@ class DocumentPortalAdapter:
         ):
             raise ResourcePermissionError(
                 "Invalid exported resource identifier."
+            )
+
+        # AddFull may reuse an existing document identifier
+        # without granting permissions to the target identity.
+        # Explicitly authorize the new execution identity.
+        if flags & 1:
+            self.transport.call(
+                "GrantPermissions",
+                "(ssas)",
+                (
+                    identifier,
+                    grant.isolation_identity,
+                    permissions,
+                ),
             )
 
         return ExportedResource(grant, identifier)

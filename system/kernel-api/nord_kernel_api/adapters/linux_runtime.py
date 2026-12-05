@@ -1,6 +1,7 @@
 """Independent Linux compatibility environment execution."""
 
 import os
+import socket
 import stat
 import subprocess
 import sys
@@ -17,10 +18,30 @@ SUPPORTED = ("Arch", "Debian")
 def execute_linux_runtime(
     runtime, executable, data_root, arguments,
     *, graphical=False, outbound=False, nested_userns=False,
-    resource_identities=None, execution_wayland=None
+    resource_identities=None, execution_wayland=None,
+    request_channel=None
 ):
     if os.geteuid() == 0:
         raise KernelAPIError("Applications must not execute as root.")
+
+    if request_channel is not None:
+        try:
+            valid_channel = (
+                isinstance(request_channel, socket.socket)
+                and request_channel.family == socket.AF_UNIX
+                and request_channel.getsockopt(
+                    socket.SOL_SOCKET,
+                    socket.SO_TYPE
+                ) == socket.SOCK_SEQPACKET
+                and request_channel.fileno() >= 0
+            )
+        except OSError:
+            valid_channel = False
+
+        if not valid_channel:
+            raise KernelAPIError(
+                "Invalid User API request channel."
+            )
 
     if execution_wayland is not None and (
         not graphical or resource_identities is None
@@ -131,6 +152,18 @@ def execute_linux_runtime(
             resource_identities
         )
 
+    if request_channel is not None:
+        position = command.index("--chdir")
+
+        command[position:position] = [
+            "--setenv",
+            "NORD_USER_API_CHANNEL",
+            "stdin-seqpacket-v1",
+            "--setenv",
+            "NORD_USER_API_LARGE_REQUESTS",
+            "sealed-memfd-v1",
+        ]
+
     with ExitStack() as stack:
         if outbound:
             from .linux_outbound import outbound_network
@@ -160,7 +193,11 @@ def execute_linux_runtime(
 
         return subprocess.run(
             command,
-            stdin=subprocess.DEVNULL,
+            stdin=(
+                request_channel
+                if request_channel is not None
+                else subprocess.DEVNULL
+            ),
             stdout=sys.stderr,
             close_fds=True,
             shell=False,

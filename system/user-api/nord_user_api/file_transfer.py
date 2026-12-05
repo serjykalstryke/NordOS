@@ -7,7 +7,6 @@ import os
 import select
 import socket
 import stat
-import subprocess
 import sys
 import threading
 import time
@@ -16,15 +15,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import unquote_to_bytes, urlsplit
 
-from .native_authorizer import NativeAuthorizer
-
-from .resource_grants import (
-    ResourceGrant,
-    ResourceKind,
-    AccessMode,
-    GrantLifetime,
-    ResourcePermissionError,
-)
+from .resource_grants import ResourcePermissionError
 
 
 LIMIT = 16384
@@ -195,103 +186,31 @@ class FileTransferWorker:
         )
 
     def authorize(self, path):
-        executable = NativeAuthorizer().executable
+        manager = self.execution.permission_manager
 
-        with subprocess.Popen(
-            [
-                str(executable),
-                self.execution.identity.application,
-                "resources.share",
-                str(path.parent),
-                path.name,
-            ],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            close_fds=True,
-        ) as prompt:
+        if manager is None:
+            return None
 
-            deadline = time.monotonic() + 120
-
-            try:
-                while not self.stopped.is_set():
-                    decision = prompt.poll()
-
-                    if decision is not None:
-                        return decision
-
-                    if time.monotonic() >= deadline:
-                        break
-
-                    self.stopped.wait(0.2)
-
-                return 1
-
-            finally:
-                if prompt.poll() is None:
-                    prompt.kill()
-                    prompt.wait()
+        return manager.authorize_file_share(
+            self.execution.identity,
+            path,
+        )
 
 
-    def grant(self, path, descriptor, parent_fd, decision):
-        if decision == 0:
-            resource = (
-                self.execution.session.share_authorized_file(
-                    descriptor
-                )
-            )
+    def grant(self, path, descriptor, parent_fd, authorization):
+        manager = self.execution.permission_manager
 
-            target = (
-                Path("/run/nord/resources/session")
-                / resource.document_id / path.name
-            )
+        if manager is None:
+            return None
 
-        elif decision in (3, 4, 5, 6):
-            folder = decision in (5, 6)
-            writable = decision in (4, 6)
-
-            if folder and path.parent == self.home:
-                raise ResourcePermissionError(
-                    "Connecting the entire home is not allowed."
-                )
-
-            grant = ResourceGrant(
-                self.execution.identity.application,
-                ResourceKind.DIRECTORY
-                if folder else ResourceKind.FILE,
-                AccessMode.READ_WRITE
-                if writable else AccessMode.READ,
-                GrantLifetime.PERSISTENT
-            )
-
-            label = path.parent.name if folder else path.name
-
-            identifier = self.execution.registry.connect(
-                parent_fd if folder else descriptor,
-                grant,
-                label,
-                self.execution.adapter
-            )
-
-            record = next(
-                row for row in
-                self.execution.registry.list_connections(
-                    grant.application
-                )
-                if row["id"] == identifier
-            )
-
-            target = (
-                Path("/run/nord/resources/connections")
-                / record["document_id"] / label
-            )
-
-            if folder:
-                target /= path.name
-
-        else:
-            return
-        return target
+        return manager.grant_file_share(
+            self.execution,
+            self.home,
+            path,
+            descriptor,
+            parent_fd,
+            authorization,
+        )
 
     def prepare(self, token, descriptor):
         if token in self.transfers or len(self.transfers) >= 512:
@@ -404,13 +323,13 @@ class FileTransferWorker:
             self.cancel(token)
             return False
 
-        decision = self.authorize(record["path"])
+        authorization = self.authorize(record["path"])
 
         if self.stopped.is_set() or poller.poll(0):
             self.cancel(token)
             return False
 
-        if decision not in (0, 3, 4, 5, 6):
+        if authorization is None:
             self.cancel(token)
             return False
 
@@ -420,7 +339,7 @@ class FileTransferWorker:
             record["path"],
             descriptor,
             parent_fd,
-            decision
+            authorization
         )
 
         if target is None:

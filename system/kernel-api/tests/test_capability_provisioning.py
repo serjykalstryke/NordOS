@@ -1,0 +1,340 @@
+import json
+import os
+import stat
+import tempfile
+import unittest
+
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from nord_user_api.api import UserAPI
+from nord_user_api.confined_session import SessionBroker
+from nord_user_api.permission_manager import PermissionManager
+from nord_user_api.resource_grants import ExecutionIdentity
+
+
+class CapabilityProvisioningTest(unittest.TestCase):
+
+    def setUp(self):
+        self.mount = (
+            Path("/run/user") / str(os.getuid()) / "doc"
+        )
+
+        self.selected = (
+            self.mount / "portal-document" / "selected.txt"
+        )
+
+        self.identity = ExecutionIdentity.create(
+            "test.application"
+        )
+
+        self.execution = SimpleNamespace(
+            identity=self.identity,
+            adapter=SimpleNamespace(
+                transport=SimpleNamespace(
+                    mount_point=lambda: str(self.mount)
+                )
+            )
+        )
+
+        self.authorizer = Mock()
+        self.authorizer.select_file.return_value = self.selected
+
+        self.manager = PermissionManager(self.authorizer)
+
+    def provision(self):
+        return self.manager.provision_capability(
+            self.execution,
+            "documents.read",
+            "file",
+            "read",
+            "once",
+        )
+
+    def test_successful_file_provisioning(self):
+        target = Path(
+            "/run/nord/user-space/Session/test-id/selected.txt"
+        )
+
+        with (
+            patch(
+                "nord_user_api.permission_manager.os.open",
+                side_effect=[101, 102, 103],
+            ) as open_file,
+            patch(
+                "nord_user_api.permission_manager.os.fstat",
+                return_value=SimpleNamespace(
+                    st_mode=stat.S_IFREG | 0o400
+                ),
+            ),
+            patch(
+                "nord_user_api.permission_manager.os.close"
+            ) as close_file,
+            patch.object(
+                self.manager,
+                "grant_file_share",
+                return_value=target,
+            ) as grant,
+        ):
+            result = self.provision()
+
+        self.assertEqual(result, str(target))
+
+        permission = self.authorizer.select_file.call_args.args[0]
+
+        self.assertEqual(
+            permission.application, "test.application"
+        )
+        self.assertEqual(
+            permission.operation, "capabilities.request"
+        )
+
+        grant.assert_called_once()
+
+        arguments = grant.call_args.args
+
+        self.assertIs(arguments[0], self.execution)
+        self.assertEqual(arguments[2], self.selected)
+        self.assertEqual(arguments[3], 103)
+        self.assertEqual(arguments[4], 102)
+
+        authorization = arguments[5]
+
+        self.assertEqual(authorization.application, "test.application")
+        self.assertEqual(authorization.session, self.identity.session)
+        self.assertEqual(authorization.path, self.selected)
+        self.assertEqual(authorization.decision, 0)
+
+        self.assertEqual(
+            {call.args[1] & os.O_NOFOLLOW
+             for call in open_file.call_args_list},
+            {os.O_NOFOLLOW},
+        )
+
+        self.assertEqual(
+            {call.args[0] for call in close_file.call_args_list},
+            {101, 102, 103},
+        )
+
+    def test_denied_selection_never_opens_file(self):
+        self.authorizer.select_file.return_value = None
+
+        with (
+            patch("nord_user_api.permission_manager.os.open") as open_file,
+            patch.object(self.manager, "grant_file_share") as grant,
+        ):
+            self.assertIsNone(self.provision())
+
+        open_file.assert_not_called()
+        grant.assert_not_called()
+
+    def test_unexpected_portal_mount_rejected(self):
+        self.execution.adapter.transport.mount_point = (
+            lambda: "/tmp/untrusted"
+        )
+
+        with (
+            patch("nord_user_api.permission_manager.os.open") as open_file,
+            patch.object(self.manager, "grant_file_share") as grant,
+        ):
+            self.assertIsNone(self.provision())
+
+        open_file.assert_not_called()
+        grant.assert_not_called()
+
+    def test_symlink_component_rejected(self):
+        def simulated_open(path, flags, *args, **kwargs):
+            if Path(path) == self.mount:
+                return 101
+            raise OSError("Symlink rejected by O_NOFOLLOW")
+
+        with (
+            patch(
+                "nord_user_api.permission_manager.os.open",
+                side_effect=simulated_open,
+            ) as open_file,
+            patch("nord_user_api.permission_manager.os.close") as close_file,
+            patch.object(self.manager, "grant_file_share") as grant,
+        ):
+            self.assertIsNone(self.provision())
+
+        self.assertEqual(open_file.call_count, 2)
+        close_file.assert_called_once_with(101)
+        grant.assert_not_called()
+
+    def test_nonregular_file_rejected(self):
+        with (
+            patch(
+                "nord_user_api.permission_manager.os.open",
+                side_effect=[101, 102, 103],
+            ),
+            patch(
+                "nord_user_api.permission_manager.os.fstat",
+                return_value=SimpleNamespace(
+                    st_mode=stat.S_IFDIR | 0o700
+                ),
+            ),
+            patch("nord_user_api.permission_manager.os.close"),
+            patch.object(self.manager, "grant_file_share") as grant,
+        ):
+            self.assertIsNone(self.provision())
+
+        grant.assert_not_called()
+
+    def test_invalid_capabilities_rejected_before_selection(self):
+        invalid_requests = [
+            ("Documents.Read", "file", "read", "once"),
+            ("documents.read", "directory", "read", "once"),
+            ("documents.read", "file", "write", "once"),
+            ("documents.read", "file", "read", "persistent"),
+        ]
+
+        for request in invalid_requests:
+            with self.subTest(request=request):
+                self.assertIsNone(
+                    self.manager.provision_capability(
+                        self.execution, *request
+                    )
+                )
+
+        self.authorizer.select_file.assert_not_called()
+
+
+class SessionBrokerCapabilityTest(unittest.TestCase):
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+
+        self.home = Path(temporary.name)
+
+        self.api = UserAPI(
+            home=self.home,
+            authorizer=Mock(),
+        )
+
+        self.identity = ExecutionIdentity.create(
+            "test.application"
+        )
+
+        self.execution = SimpleNamespace(
+            identity=self.identity
+        )
+
+        self.provision = Mock(
+            return_value=(
+                "/run/nord/user-space/Session/test-id/file.txt"
+            )
+        )
+
+        self.api.permission_manager.provision_capability = (
+            self.provision
+        )
+
+        self.broker = SessionBroker(
+            self.api,
+            "test.application",
+            execution_identity=self.identity,
+            execution=self.execution,
+        )
+
+    def request(self, broker=None, **overrides):
+        fields = {
+            "version": 1,
+            "operation": "capabilities.request",
+            "capability": "documents.read",
+            "resource": {"kind": "file"},
+            "access": "read",
+            "duration": "once",
+        }
+
+        fields.update(overrides)
+
+        return (broker or self.broker).handle(
+            json.dumps(fields).encode("utf-8")
+        )
+
+    def test_authorized_capability_provisioned(self):
+        response = self.request()
+
+        self.assertTrue(response["ok"])
+        self.assertTrue(response["result"]["approved"])
+        self.assertTrue(response["result"]["provisioned"])
+
+        self.provision.assert_called_once_with(
+            self.execution,
+            "documents.read",
+            "file",
+            "read",
+            "once",
+        )
+
+    def test_denied_capability_rejected(self):
+        self.provision.return_value = None
+
+        response = self.request()
+
+        self.assertFalse(response["ok"])
+
+    def test_untrusted_resource_path_rejected(self):
+        self.provision.return_value = "/tmp/untrusted.txt"
+
+        response = self.request()
+
+        self.assertFalse(response["ok"])
+
+    def test_pathlike_provisioned_target_is_returned_as_string(self):
+        target = Path(
+            "/run/nord/user-space/Session/test-id/file.txt"
+        )
+
+        self.provision.return_value = target
+
+        response = self.request()
+
+        self.assertTrue(response["ok"])
+        self.assertEqual(
+            response["result"]["path"],
+            str(target)
+        )
+
+    def test_path_traversal_is_rejected(self):
+        self.provision.return_value = Path(
+            "/run/nord/user-space/Session/../Connections/private.txt"
+        )
+
+        response = self.request()
+
+        self.assertFalse(response["ok"])
+        self.assertEqual(
+            response["error"],
+            "Resource selection or authorization denied."
+        )
+
+    def test_missing_execution_rejected(self):
+        broker = SessionBroker(
+            self.api,
+            "test.application",
+            execution_identity=self.identity,
+        )
+
+        response = self.request(broker)
+
+        self.assertFalse(response["ok"])
+        self.provision.assert_not_called()
+
+    def test_malformed_resource_rejected(self):
+        response = self.request(
+            resource={
+                "kind": "file",
+                "path": "/tmp/untrusted.txt",
+            }
+        )
+
+        self.assertFalse(response["ok"])
+        self.provision.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

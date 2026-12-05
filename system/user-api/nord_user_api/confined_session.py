@@ -1,8 +1,11 @@
 """Private User API communication for confined applications."""
 
 import json
+import os
+from pathlib import PurePosixPath
 import socket
 import threading
+from contextlib import contextmanager
 
 from .api import API_VERSION
 from .permissions import PermissionDenied
@@ -16,6 +19,10 @@ from .large_requests import (
 )
 
 ALLOWED_OPERATIONS = {
+    "capabilities.request": {
+        "version", "operation", "capability",
+        "resource", "access", "duration"
+    },
     "documents.folders": {
         "version", "operation", "folder"
     },
@@ -43,7 +50,10 @@ def failure(message):
 
 class SessionBroker:
 
-    def __init__(self, user_api, application_id):
+    def __init__(
+        self, user_api, application_id,
+        execution_identity=None, execution=None
+    ):
         if (
             not isinstance(application_id, str)
             or not application_id.strip()
@@ -57,9 +67,29 @@ class SessionBroker:
 
         from .resource_grants import ExecutionIdentity
 
-        self._execution_identity = (
-            ExecutionIdentity.create(application_id)
-        )
+        if execution_identity is None:
+            execution_identity = ExecutionIdentity.create(
+                application_id
+            )
+        elif (
+            not isinstance(execution_identity, ExecutionIdentity)
+            or execution_identity.application != application_id
+        ):
+            raise ValueError(
+                "Execution identity does not match application."
+            )
+
+        self._execution_identity = execution_identity
+
+        if (
+            execution is not None
+            and getattr(execution, "identity", None) is not execution_identity
+        ):
+            raise ValueError(
+                "Resource execution identity mismatch."
+            )
+
+        self._execution = execution
 
     @property
     def execution_identity(self):
@@ -112,6 +142,77 @@ class SessionBroker:
                 )
 
             request["application"] = self._application_id
+
+            if operation == "capabilities.request":
+                resource = request.get("resource")
+
+                if (
+                    not isinstance(resource, dict)
+                    or set(resource) != {"kind"}
+                ):
+                    return failure("Invalid resource request.")
+
+                manager = getattr(
+                    self._user_api,
+                    "permission_manager",
+                    None
+                )
+
+                provision = getattr(
+                    manager,
+                    "provision_capability",
+                    None
+                )
+
+                if self._execution is None or not callable(provision):
+                    return failure(
+                        "Resource execution unavailable."
+                    )
+
+                target = provision(
+                    self._execution,
+                    request.get("capability"),
+                    resource.get("kind"),
+                    request.get("access"),
+                    request.get("duration"),
+                )
+
+                try:
+                    target = os.fspath(target)
+                except (TypeError, ValueError):
+                    target = None
+
+                if not isinstance(target, str):
+                    return failure(
+                        "Resource selection or authorization denied."
+                    )
+
+                target_path = PurePosixPath(target)
+                session_root = PurePosixPath(
+                    "/run/nord/user-space/Session"
+                )
+
+                if (
+                    not target_path.is_absolute()
+                    or ".." in target_path.parts
+                    or target_path == session_root
+                    or not target_path.is_relative_to(session_root)
+                ):
+                    return failure(
+                        "Resource selection or authorization denied."
+                    )
+
+                target = target_path.as_posix()
+
+                return {
+                    "version": API_VERSION,
+                    "ok": True,
+                    "result": {
+                        "approved": True,
+                        "provisioned": True,
+                        "path": target,
+                    },
+                }
 
             result = self._user_api.request(request)
 
@@ -189,6 +290,48 @@ class SessionBroker:
                 return
 
 
+@contextmanager
+def brokered_channel(
+    user_api, application_id, execution_identity,
+    execution=None
+):
+    """Provide an authenticated User API channel for one execution."""
+
+    broker = SessionBroker(
+        user_api,
+        application_id,
+        execution_identity=execution_identity,
+        execution=execution
+    )
+
+    server, client = socket.socketpair(
+        socket.AF_UNIX,
+        socket.SOCK_SEQPACKET
+    )
+
+    worker = threading.Thread(
+        target=broker.serve,
+        args=(server,),
+        daemon=True
+    )
+
+    try:
+        worker.start()
+        yield client
+    finally:
+        client.close()
+
+        try:
+            server.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+        if worker.ident is not None:
+            worker.join()
+
+        server.close()
+
+
 def run_confined_session(
     user_api,
     kernel_api,
@@ -201,7 +344,9 @@ def run_confined_session(
     graphical=False,
     gpu=False,
     services=(),
-    outbound=False
+    outbound=False,
+    execution_identity=None,
+    execution=None
 ):
     """Run an isolated application with a private API channel.
 
@@ -209,7 +354,15 @@ def run_confined_session(
     This helper is not itself an application registrar.
     """
 
-    broker = SessionBroker(user_api, application_id)
+    if execution is not None and execution_identity is None:
+        execution_identity = execution.identity
+
+    broker = SessionBroker(
+        user_api,
+        application_id,
+        execution_identity=execution_identity,
+        execution=execution,
+    )
 
     server, client = socket.socketpair(
         socket.AF_UNIX,
@@ -238,6 +391,9 @@ def run_confined_session(
 
             if outbound:
                 capabilities["outbound"] = True
+
+            if execution is not None:
+                capabilities.update(execution.kernel_options())
 
             return kernel_api.execute_confined(
                 application_root,

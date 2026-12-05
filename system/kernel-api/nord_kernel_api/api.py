@@ -220,7 +220,8 @@ class KernelAPI:
         graphical=False,
         gpu=False,
         services=(),
-        outbound=False
+        outbound=False,
+        resource_identities=None
     ):
         """Execute an application in an isolated runtime.
 
@@ -314,7 +315,9 @@ class KernelAPI:
             executable,
             data_root,
             arguments,
-            **options
+            **options,
+            **({"resource_identities": resource_identities}
+               if resource_identities is not None else {})
         )
 
 

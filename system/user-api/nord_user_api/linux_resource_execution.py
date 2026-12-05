@@ -22,11 +22,23 @@ from .resource_grants import (
 class LinuxResourceExecution:
 
     def __init__(self, application, *,
-                 registry=None, adapter=None):
+                 identity=None,
+                 registry=None, adapter=None,
+                 permission_manager=None):
 
-        self.identity = ExecutionIdentity.create(
-            application
-        )
+        if identity is None:
+            identity = ExecutionIdentity.create(application)
+        elif (
+            not isinstance(identity, ExecutionIdentity)
+            or identity.application != application
+        ):
+            raise ResourcePermissionError(
+                "Execution identity does not match application."
+            )
+
+        self.identity = identity
+
+        self.permission_manager = permission_manager
 
         self.registry = (
             registry if registry is not None
@@ -71,6 +83,20 @@ class LinuxResourceExecution:
             self.identity.application,
             self.adapter
         )
+
+        if self.permission_manager is not None:
+            reconcile = getattr(
+                self.permission_manager,
+                "reconcile_execution",
+                None,
+            )
+
+            if not callable(reconcile):
+                raise ResourcePermissionError(
+                    "Permission reconciliation is unavailable."
+                )
+
+            reconcile(self)
 
         self.session.__enter__()
         self._active = True

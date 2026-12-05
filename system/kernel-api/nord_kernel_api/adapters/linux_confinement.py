@@ -20,7 +20,8 @@ def execute_confined(
     graphical=False,
     gpu=False,
     services=(),
-    outbound=False
+    outbound=False,
+    resource_identities=None
 ):
     if os.geteuid() == 0:
         raise KernelAPIError(
@@ -130,6 +131,18 @@ def execute_confined(
         position = command.index("--remount-ro", command.index("--bind"))
 
         command[position:position] = graphical_arguments()
+
+    if resource_identities is not None:
+        from .linux_resources import resource_arguments
+
+        position = command.index(
+            "--remount-ro",
+            command.index("--bind")
+        )
+
+        command[position:position] = resource_arguments(
+            resource_identities
+        )
 
     if request_channel is not None:
         position = command.index("--clearenv") + 1
