@@ -1,3 +1,4 @@
+#include <base/event_loop.h>
 #include <ui/application.h>
 #include <ui/window.h>
 #include <ui/layout.h>
@@ -5,8 +6,9 @@
 #include <ui/dialog_window.h>
 #include <ui/keys.h>
 #include <ui/file_chooser.h>
-#include <iostream>
 
+#include <filesystem>
+#include <iostream>
 #include <memory>
 #include <string>
 
@@ -86,16 +88,10 @@ int main(int argc, char** argv)
 
     const ui::LayoutHints fill{.fillWidth = true};
 
-    auto* heading = content->addChild<ui::Label>(
-        sharing
-            ? "Share this file?"
-            : exporting
-                ? "Allow document export?"
-                : "Allow directory access?"
-    );
-
+    auto* heading = content->addChild<ui::Label>();
     heading->setWeight(600);
     heading->setFontSize(17);
+    heading->setWrap(true);
     heading->setLayoutHints(fill);
 
     auto* requester = content->addChild<ui::Label>(
@@ -105,20 +101,22 @@ int main(int argc, char** argv)
     requester->setWrap(true);
     requester->setLayoutHints(fill);
 
-    auto* explanation = content->addChild<ui::Label>(
-        capability
-            ? "The application is requesting a NordOS capability."
-            : sharing
-            ? "Choose how this application may access your file."
-            : exporting
-            ? "The application wants to create a copy "
-              "of a document in your personal files."
-            : "The application wants to list folders "
-              "in your personal files."
-    );
-
+    auto* explanation = content->addChild<ui::Label>();
     explanation->setWrap(true);
     explanation->setLayoutHints(fill);
+
+    if (sharing) {
+        heading->setText("Share this file?");
+        explanation->setText("Choose how this application may access your file.");
+    } else if (exporting) {
+        heading->setText("Allow document export?");
+        explanation->setText("The application wants to create a copy "
+                             "of a document in your personal files.");
+    } else if (operation == "documents.folders") {
+        heading->setText("Allow directory access?");
+        explanation->setText("The application wants to list folders "
+                             "in your personal files.");
+    }
 
     auto* location = content->addChild<ui::Label>(
         capability
@@ -144,7 +142,9 @@ int main(int argc, char** argv)
         sharing
             ? "Share once is read-only until the application closes. "
               "Connections persist until revoked."
-            : "This permission applies only to this request."
+            : capability
+                ? "Read-only access ends when the application closes."
+                : "This permission applies only to this request."
     );
 
     note->setWrap(true);
@@ -201,36 +201,41 @@ int main(int argc, char** argv)
     window.setContentView(std::move(content));
     window.resize({460, 0});
     window.setFitsContentHeight(true);
-        ui::FileChooser chooser(&window);
 
+    const auto showPermission = [&] {
+        window.show();
+        deny->setFocus();
+        window.activate();
+    };
+
+    // There is no mapped permission window to parent the initial picker to.
+    ui::FileChooser chooser;
     if (capability) {
         chooser.setMode(ui::FileChooser::Mode::OpenFile);
-        chooser.setTitle(
-            "Choose a file to share with " + application
-        );
-        chooser.setModal(true);
+        chooser.setTitle("Choose a file for " + application + " to read");
+        chooser.onAccepted = [&](const auto& paths, const auto&) {
+            if (paths.size() != 1) {
+                app.quit(1);
+                return;
+            }
 
-        chooser.onAccepted = [&](
-            const auto& paths, const auto&
-        ) {
-            if (paths.size() != 1 || paths.front().empty()) {
+            const std::filesystem::path file(paths.front());
+            if (!file.is_absolute() || !file.has_filename() ||
+                paths.front().find('\0') != std::string::npos) {
                 app.quit(1);
                 return;
             }
 
             selectedPath = paths.front();
+            heading->setText("Allow this app to read “" + file.filename().string() + "” once?");
+            explanation->setText("Selected file: " + selectedPath);
+            showPermission();
         };
-
-        chooser.onRejected = [&] {
-            app.quit(1);
-        };
+        chooser.onRejected = [&] { app.quit(1); };
+        app.loop().post([&chooser] { chooser.open(); });
+    } else {
+        showPermission();
     }
-
-window.show();
-    if (capability)
-        chooser.open();
-    deny->setFocus();
-    window.activate();
 
     const int result = app.run();
 
