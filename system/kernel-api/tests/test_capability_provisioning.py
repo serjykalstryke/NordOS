@@ -154,7 +154,8 @@ class CapabilityProvisioningTest(unittest.TestCase):
         chosen.write_bytes(b"original")
         self.authorizer.select_file.return_value = chosen
 
-        def create_copy(descriptor, filename):
+        def create_copy(descriptor, filename, *, target):
+            self.assertEqual(target.path, chosen)
             self.assertEqual(filename, chosen.name)
 
             mode = fcntl.fcntl(

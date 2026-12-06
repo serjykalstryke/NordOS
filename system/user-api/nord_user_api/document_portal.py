@@ -129,6 +129,19 @@ class DocumentPortalAdapter:
             mount / "by-app" / grant.isolation_identity
         )
 
+    def original_path(self, relative):
+        """Resolve a selected portal alias on the trusted side."""
+        parts = relative.parts
+        if parts[:1] == ("by-app",):
+            parts = parts[2:]
+        if len(parts) != 2 or not re.fullmatch(r"[a-f0-9]{1,64}", parts[0]):
+            raise ResourcePermissionError("Invalid document portal selection.")
+        raw, _ = self.transport.call("Info", "(s)", (parts[0],))
+        path = Path(os.fsdecode(bytes(raw).rstrip(b"\0")))
+        if not path.is_absolute() or path.name != parts[1]:
+            raise ResourcePermissionError("Invalid original document location.")
+        return path
+
     def export(self, descriptor, grant):
         if not isinstance(grant, ResourceGrant):
             raise ResourcePermissionError(

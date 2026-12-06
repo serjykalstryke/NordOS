@@ -9,6 +9,8 @@ from contextlib import contextmanager
 
 from .api import API_VERSION
 from .permissions import PermissionDenied
+from .resource_grants import ResourcePermissionError
+from .virtual_user_space import VirtualUserSpace
 
 
 from .large_requests import (
@@ -23,6 +25,7 @@ ALLOWED_OPERATIONS = {
         "version", "operation", "capability",
         "resource", "access", "duration"
     },
+    "documents.commit": {"version", "operation", "document_id"},
     "documents.folders": {
         "version", "operation", "folder"
     },
@@ -104,21 +107,23 @@ class SessionBroker:
 
         try:
             request = json.loads(message)
+        except (ValueError, RecursionError):
+            return failure("Invalid request.")
 
-            if not isinstance(request, dict):
-                return failure("Invalid request.")
+        if not isinstance(request, dict):
+            return failure("Invalid request.")
 
-            if (
-                type(request.get("version")) is not int
-                or request["version"] != API_VERSION
-            ):
-                return failure("Unsupported API version.")
+        if (
+            type(request.get("version")) is not int
+            or request["version"] != API_VERSION
+        ):
+            return failure("Unsupported API version.")
 
-            operation = request.get("operation")
+        operation = request.get("operation")
+        if not isinstance(operation, str):
+            return failure("Invalid operation.")
 
-            if not isinstance(operation, str):
-                return failure("Invalid operation.")
-
+        try:
             allowed = ALLOWED_OPERATIONS.get(operation)
 
             if allowed is None:
@@ -142,6 +147,22 @@ class SessionBroker:
                 )
 
             request["application"] = self._application_id
+
+            if operation == "documents.commit":
+                if self._execution is None:
+                    return failure("Resource execution unavailable.")
+                document_id = request.get("document_id")
+                if not isinstance(document_id, str) or not 1 <= len(document_id) <= 64:
+                    return failure("Invalid document identifier.")
+                try:
+                    self._execution.session.commit_document(document_id)
+                except ResourcePermissionError as error:
+                    return failure(str(error))
+                return {
+                    "version": API_VERSION,
+                    "ok": True,
+                    "result": {"committed": True, "document_id": document_id},
+                }
 
             if operation == "capabilities.request":
                 resource = request.get("resource")
@@ -188,9 +209,7 @@ class SessionBroker:
                     )
 
                 target_path = PurePosixPath(target)
-                session_root = PurePosixPath(
-                    "/run/nord/user-space/Session"
-                )
+                session_root = PurePosixPath(VirtualUserSpace.SESSION)
 
                 if (
                     not target_path.is_absolute()
@@ -202,17 +221,17 @@ class SessionBroker:
                         "Resource selection or authorization denied."
                     )
 
-                target = target_path.as_posix()
-
-                return {
-                    "version": API_VERSION,
-                    "ok": True,
-                    "result": {
-                        "approved": True,
-                        "provisioned": True,
-                        "path": target,
-                    },
+                result = {
+                    "approved": True,
+                    "provisioned": True,
+                    "path": target_path.as_posix(),
                 }
+                if request.get("capability") == "documents.write":
+                    parts = target_path.relative_to(session_root).parts
+                    if len(parts) != 2:
+                        return failure("Invalid writable document path.")
+                    result["document_id"] = parts[0]
+                return {"version": API_VERSION, "ok": True, "result": result}
 
             result = self._user_api.request(request)
 

@@ -321,6 +321,22 @@ int main()
         return 21;
     }
 
+    const auto documentId = writableSelection->data["document_id"].toString();
+    if (documentId.empty()) {
+        std::cerr << "Writable grant returned no document identifier.\n";
+        return 22;
+    }
+
+    auto committed = request(
+        "documents.commit", {{"document_id", documentId}});
+    if (!committed || !committed->ok || !committed->data["committed"].toBool()) {
+        std::cerr << "Working copy commit failed: "
+                  << (committed ? committed->error : "No response") << "\n";
+        return 23;
+    }
+
+    std::cout << "Native C++ document write-back validated.\n";
+
     std::cout
         << "Native resource capability validated.\n";
 

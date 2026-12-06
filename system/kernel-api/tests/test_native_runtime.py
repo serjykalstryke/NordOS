@@ -324,7 +324,15 @@ class NativeRuntimeTest(unittest.TestCase):
                 "click Open, then Allow editing once for a temporary working copy.",
                 flush=True,
             )
-            self.authorizer.select_file.side_effect = NativeAuthorizer().select_file
+            picker = NativeAuthorizer()
+
+            def select_fixture(permission):
+                selection = picker.select_file(permission)
+                if selection is not None:
+                    self.assertEqual(Path(selection).resolve(), selected_file.resolve())
+                return selection
+
+            self.authorizer.select_file.side_effect = select_fixture
         else:
             from nord_user_api.document_portal import DocumentPortalAdapter
             from nord_user_api.resource_grants import ExecutionIdentity
@@ -407,7 +415,7 @@ class NativeRuntimeTest(unittest.TestCase):
 
         self.assertEqual(
             selected_file.read_text(),
-            "NordOS native capability probe"
+            "NordOS native working copy modified"
         )
 
         self.assertEqual(result["exit_code"], 0)

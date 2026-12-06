@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 import os
 from pathlib import Path
+from .document_writeback import DocumentTarget
 from .file_transfer import open_relative_file, selected_file
 from .virtual_user_space import VirtualUserSpace
 
@@ -341,7 +342,9 @@ class PermissionManager:
             if mount != expected or not path.is_absolute():
                 return None
 
-            if path.is_relative_to(mount):
+            if access == "write" and path.is_relative_to(mount):
+                path = execution.adapter.original_path(path.relative_to(mount))
+            if access == "read" and path.is_relative_to(mount):
                 selection = open_relative_file(mount, path.relative_to(mount))
             else:
                 selection = selected_file(path, self._home)
@@ -407,9 +410,9 @@ class PermissionManager:
                     descriptor
                 )
             else:
+                target = DocumentTarget.capture(home, path, descriptor, parent_fd)
                 resource = execution.session.create_working_copy(
-                    descriptor,
-                    path.name,
+                    descriptor, path.name, target=target,
                 )
 
             return VirtualUserSpace(

@@ -6,6 +6,7 @@ import tempfile
 
 from threading import RLock
 
+from .document_writeback import copy_document, file_version
 from .resource_grants import (
     ExecutionIdentity,
     ResourcePermissionError,
@@ -33,6 +34,7 @@ class ResourceSession:
         self._lock = RLock()
         self._closed = False
         self._working_copies = []
+        self._document_targets = {}
         self._working_copy_directory = None
 
     def share_authorized_file(self, descriptor):
@@ -102,7 +104,7 @@ class ResourceSession:
 
         return shared_tmp
 
-    def create_working_copy(self, descriptor, filename=None):
+    def create_working_copy(self, descriptor, filename=None, *, target=None):
         """Export a private writable copy of an authorized regular file."""
 
         with self._lock:
@@ -129,6 +131,8 @@ class ResourceSession:
                 )
 
             before = os.fstat(descriptor)
+            if target is not None and file_version(before) != target.version:
+                raise ResourcePermissionError("Selected document changed before copying.")
 
             if self._working_copy_directory is None:
                 self._working_copy_directory = (
@@ -150,55 +154,10 @@ class ResourceSession:
             try:
                 working_copy = open(copy_path, "x+b")
                 os.chmod(copy_path, 0o600)
-                offset = 0
-
-                while offset < before.st_size:
-                    chunk = os.pread(
-                        descriptor,
-                        min(1024 * 1024, before.st_size - offset),
-                        offset,
-                    )
-
-                    if not chunk:
-                        raise ResourcePermissionError(
-                            "Selected document changed during copying."
-                        )
-
-                    remaining = memoryview(chunk)
-
-                    while remaining:
-                        written = working_copy.write(remaining)
-
-                        if not written:
-                            raise OSError(
-                                "Could not write the working copy."
-                            )
-
-                        remaining = remaining[written:]
-
-                    offset += len(chunk)
-
-                after = os.fstat(descriptor)
-
-                before_signature = (
-                    before.st_dev,
-                    before.st_ino,
-                    before.st_size,
-                    before.st_mtime_ns,
-                    before.st_ctime_ns,
+                copy_document(
+                    descriptor, working_copy, before,
+                    "Selected document changed during copying.",
                 )
-                after_signature = (
-                    after.st_dev,
-                    after.st_ino,
-                    after.st_size,
-                    after.st_mtime_ns,
-                    after.st_ctime_ns,
-                )
-
-                if before_signature != after_signature:
-                    raise ResourcePermissionError(
-                        "Selected document changed during copying."
-                    )
 
                 working_copy.flush()
                 working_copy.seek(0)
@@ -217,6 +176,8 @@ class ResourceSession:
                         "Unexpected working-copy grant identity."
                     )
 
+                if target is not None:
+                    self._document_targets[resource.document_id] = target, copy_path
                 return resource
 
             except Exception:
@@ -235,6 +196,14 @@ class ResourceSession:
                         pass
 
                 raise
+
+    def commit_document(self, document_id):
+        """Save a working copy belonging to this execution."""
+        with self._lock:
+            if self._closed or document_id not in self._document_targets:
+                raise ResourcePermissionError("No writable document in this session.")
+            target, working_copy = self._document_targets[document_id]
+            target.commit(working_copy)
 
     def view(self):
         """Return the host-side session-specific portal view."""
@@ -278,6 +247,7 @@ class ResourceSession:
                 working_copy.close()
 
             self._working_copies.clear()
+            self._document_targets.clear()
 
             if self._working_copy_directory is not None:
                 self._working_copy_directory.cleanup()

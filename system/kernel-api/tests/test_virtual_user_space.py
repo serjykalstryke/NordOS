@@ -91,21 +91,19 @@ class VirtualUserSpaceTest(unittest.TestCase):
             )
 
         expected = [
+            "--dir", "/run/nord",
             "--dir", "/run/nord/user-space",
             "--dir", "/run/nord/user-space/Connections",
             "--dir", "/run/nord/user-space/Session",
             "--bind",
             "/run/user/1000/doc/by-app/persistent-id",
             "/run/nord/user-space/Connections",
-            "--ro-bind",
+            "--bind",
             "/run/user/1000/doc/by-app/session-id",
             "/run/nord/user-space/Session",
         ]
 
-        for argument in expected:
-            self.assertIn(argument, arguments)
-
-        self.assertNotIn("/run/nord/resources", arguments)
+        self.assertEqual(arguments, expected)
 
 
 if __name__ == "__main__":
