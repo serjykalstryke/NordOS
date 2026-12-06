@@ -1,3 +1,4 @@
+import fcntl
 import json
 import os
 import stat
@@ -41,7 +42,11 @@ class CapabilityProvisioningTest(unittest.TestCase):
         self.authorizer = Mock()
         self.authorizer.select_file.return_value = self.selected
 
-        self.manager = PermissionManager(self.authorizer)
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.home = Path(temporary.name) / "home"
+        self.home.mkdir()
+        self.manager = PermissionManager(self.authorizer, home=self.home)
 
     def provision(self):
         return self.manager.provision_capability(
@@ -116,6 +121,47 @@ class CapabilityProvisioningTest(unittest.TestCase):
             {call.args[0] for call in close_file.call_args_list},
             {101, 102, 103},
         )
+
+    def test_native_picker_home_file_is_granted_through_the_session(self):
+        documents = self.home / "Documents"
+        documents.mkdir()
+        chosen = documents / "selected text.txt"
+        chosen.write_bytes(b"chosen by the user")
+        self.authorizer.select_file.return_value = chosen
+
+        def share(descriptor):
+            mode = fcntl.fcntl(descriptor, fcntl.F_GETFL) & os.O_ACCMODE
+            self.assertEqual(mode, os.O_RDONLY)
+            self.assertEqual(os.read(descriptor, 64), b"chosen by the user")
+            return SimpleNamespace(document_id="abc123")
+
+        self.execution.session = SimpleNamespace(
+            share_authorized_file=Mock(side_effect=share),
+        )
+
+        self.assertEqual(
+            self.provision(),
+            "/run/nord/user-space/Session/abc123/selected text.txt",
+        )
+        self.execution.session.share_authorized_file.assert_called_once()
+
+    def test_native_picker_only_shares_personal_regular_files(self):
+        outside = self.home.parent / "other.txt"
+        outside.write_text("outside")
+        private = self.home / ".private"
+        private.write_text("private")
+        link = self.home / "shortcut"
+        link.symlink_to(outside)
+        directory = self.home / "folder"
+        directory.mkdir()
+
+        with patch.object(self.manager, "grant_file_share") as grant:
+            for path in (outside, private, link, directory):
+                with self.subTest(path=path):
+                    self.authorizer.select_file.return_value = path
+                    self.assertIsNone(self.provision())
+
+        grant.assert_not_called()
 
     def test_denied_selection_never_opens_file(self):
         self.authorizer.select_file.return_value = None

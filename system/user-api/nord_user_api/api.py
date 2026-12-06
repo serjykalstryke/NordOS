@@ -40,7 +40,7 @@ class UserAPI:
         self.backends = create_backends(application_space)
         self.documents = Documents(self.home)
         self.authorizer = authorizer if authorizer is not None else deny
-        self.permission_manager = PermissionManager(self.authorizer)
+        self.permission_manager = PermissionManager(self.authorizer, home=self.home)
 
     def installed_applications(self):
         return installed_applications(self.backends)

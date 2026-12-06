@@ -87,14 +87,22 @@ def selected_file(path, home):
                 "File is outside User Space."
             ) from error
 
-    if not relative.parts:
-        raise ResourcePermissionError(
-            "A file must be selected."
-        )
-
     if any(part.startswith(".") for part in relative.parts):
         raise ResourcePermissionError(
             "Private application storage is not shareable."
+        )
+
+    with open_relative_file(home, relative) as opened:
+        yield opened
+
+
+@contextmanager
+def open_relative_file(root, relative):
+    """Open a regular file beneath a trusted root without following symlinks."""
+
+    if not relative.parts or relative.is_absolute() or ".." in relative.parts:
+        raise ResourcePermissionError(
+            "A file must be selected."
         )
 
     flags = (
@@ -102,7 +110,7 @@ def selected_file(path, home):
         | os.O_NOFOLLOW | os.O_CLOEXEC
     )
 
-    directory = os.open(home, flags)
+    directory = os.open(root, flags)
 
     try:
         for component in relative.parts[:-1]:

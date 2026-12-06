@@ -18,7 +18,15 @@ class NativeRuntimeTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
 
         self.root = Path(temporary.name)
-        self.home = self.root / "home"
+        if os.environ.get("NORD_TEST_DESKTOP_PICKER") == "1":
+            # Keep the test document visible in the desktop picker.
+            picker_home = tempfile.TemporaryDirectory(
+                prefix="Nord-VUS-", dir=Path.home()
+            )
+            self.addCleanup(picker_home.cleanup)
+            self.home = Path(picker_home.name).resolve()
+        else:
+            self.home = self.root / "home"
         self.documents = self.home / "Documents"
         self.documents.mkdir(parents=True)
 
@@ -296,13 +304,6 @@ class NativeRuntimeTest(unittest.TestCase):
                 permission.filename != "denied.txt"
         )
 
-        from nord_user_api.document_portal import (
-            DocumentPortalAdapter,
-        )
-        from nord_user_api.resource_grants import (
-            ExecutionIdentity,
-        )
-
         selected_file = (
             self.documents / "capability-probe.txt"
         )
@@ -311,39 +312,54 @@ class NativeRuntimeTest(unittest.TestCase):
             "NordOS native capability probe"
         )
 
-        adapter = DocumentPortalAdapter()
+        if os.environ.get("NORD_TEST_DESKTOP_PICKER") == "1":
+            from nord_user_api.native_authorizer import NativeAuthorizer
 
-        selection_identity = ExecutionIdentity.create(
-            "test.native.selector"
-        )
+            print(
+                "\nCancel the first picker."
+                "\nIn the second picker, press Ctrl+L and enter this folder"
+                f"\n{selected_file.parent}\n"
+                f"Select {selected_file.name}, click Open, then Allow once.",
+                flush=True,
+            )
+            self.authorizer.select_file.side_effect = NativeAuthorizer().select_file
+        else:
+            from nord_user_api.document_portal import DocumentPortalAdapter
+            from nord_user_api.resource_grants import ExecutionIdentity
 
-        selection_grant = (
-            selection_identity.temporary_file_grant()
-        )
+            adapter = DocumentPortalAdapter()
 
-        with selected_file.open("rb") as stream:
-            selection = adapter.export(
-                stream.fileno(),
-                selection_grant,
+            selection_identity = ExecutionIdentity.create(
+                "test.native.selector"
             )
 
-        self.addCleanup(adapter.revoke, selection)
+            selection_grant = (
+                selection_identity.temporary_file_grant()
+            )
 
-        selected_path = (
-            adapter.view(selection_grant)
-            / selection.document_id
-            / selected_file.name
-        )
+            with selected_file.open("rb") as stream:
+                selection = adapter.export(
+                    stream.fileno(),
+                    selection_grant,
+                )
 
-        self.assertEqual(
-            selected_path.read_text(),
-            "NordOS native capability probe"
-        )
+            self.addCleanup(adapter.revoke, selection)
 
-        self.authorizer.select_file.side_effect = [
-            None,
-            str(selected_path),
-        ]
+            selected_path = (
+                adapter.view(selection_grant)
+                / selection.document_id
+                / selected_file.name
+            )
+
+            self.assertEqual(
+                selected_path.read_text(),
+                "NordOS native capability probe"
+            )
+
+            self.authorizer.select_file.side_effect = [
+                None,
+                str(selected_path),
+            ]
 
         manager = self.api.permission_manager
 

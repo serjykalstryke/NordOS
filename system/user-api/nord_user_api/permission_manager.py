@@ -2,8 +2,8 @@
 
 from dataclasses import dataclass
 import os
-import stat
 from pathlib import Path
+from .file_transfer import open_relative_file, selected_file
 from .virtual_user_space import VirtualUserSpace
 
 from .permissions import PermissionRequest
@@ -28,8 +28,9 @@ class FileShareAuthorization:
 class PermissionManager:
     """Central authority for application permission decisions."""
 
-    def __init__(self, authorizer, permission_registry=None):
+    def __init__(self, authorizer, permission_registry=None, *, home=None):
         self._authorizer = authorizer
+        self._home = Path(home) if home is not None else Path.home()
         self._permission_registry = permission_registry
 
     def _registry(self):
@@ -322,53 +323,12 @@ class PermissionManager:
             if mount != expected or not path.is_absolute():
                 return None
 
-            relative = path.relative_to(mount)
-            parts = relative.parts
+            if path.is_relative_to(mount):
+                selection = open_relative_file(mount, path.relative_to(mount))
+            else:
+                selection = selected_file(path, self._home)
 
-            if (
-                not parts
-                or any(part in ("", ".", "..") for part in parts)
-            ):
-                return None
-
-            directory_flags = (
-                os.O_RDONLY
-                | os.O_DIRECTORY
-                | os.O_CLOEXEC
-                | os.O_NOFOLLOW
-            )
-
-            file_flags = (
-                os.O_RDONLY
-                | os.O_CLOEXEC
-                | os.O_NOFOLLOW
-            )
-
-            parent_fd = os.open(mount, directory_flags)
-            descriptor = None
-
-            try:
-                for component in parts[:-1]:
-                    next_fd = os.open(
-                        component,
-                        directory_flags,
-                        dir_fd=parent_fd,
-                    )
-
-                    os.close(parent_fd)
-                    parent_fd = next_fd
-
-                descriptor = os.open(
-                    parts[-1],
-                    file_flags,
-                    dir_fd=parent_fd,
-                )
-
-                if not stat.S_ISREG(
-                    os.fstat(descriptor).st_mode
-                ):
-                    return None
-
+            with selection as (descriptor, parent_fd):
                 authorization = FileShareAuthorization(
                     identity.application,
                     identity.session,
@@ -378,7 +338,7 @@ class PermissionManager:
 
                 target = self.grant_file_share(
                     execution,
-                    Path.home(),
+                    self._home,
                     path,
                     descriptor,
                     parent_fd,
@@ -386,12 +346,6 @@ class PermissionManager:
                 )
 
                 return str(target) if target is not None else None
-
-            finally:
-                if descriptor is not None:
-                    os.close(descriptor)
-
-                os.close(parent_fd)
 
         except (
             OSError,
