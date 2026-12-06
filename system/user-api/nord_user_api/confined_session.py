@@ -226,6 +226,16 @@ class SessionBroker:
             return failure("User authorization denied.")
 
         except Exception:
+            import logging
+            resource = request.get('resource') if isinstance(request, dict) else None
+            logging.getLogger(__name__).exception(
+                'User API request failed: operation=%r, capability=%r, '
+                'resource_kind=%r, access=%r',
+                operation,
+                request.get('capability') if isinstance(request, dict) else None,
+                resource.get('kind') if isinstance(resource, dict) else None,
+                request.get('access') if isinstance(request, dict) else None,
+            )
             return failure("User API request failed.")
 
     def serve(self, channel):

@@ -77,7 +77,7 @@ def resource_arguments(identities):
         "--bind",
         str(connections),
         "/run/nord/user-space/Connections",
-        "--ro-bind",
+        "--bind",
         str(temporary),
         "/run/nord/user-space/Session",
     ]

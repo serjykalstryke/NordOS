@@ -383,12 +383,85 @@ class LinuxBackendTest(unittest.TestCase):
             "resource-exit",
         ])
 
-    def test_document_requires_future_connection(self):
-        with self.assertRaises(BackendError):
-            self.api.launch(
-                "chatgpt",
-                document=str(self.home / "private.png")
+    def test_document_launch_receives_virtual_user_space_path(self):
+        from contextlib import contextmanager, nullcontext
+        from types import SimpleNamespace
+
+        backend = self.api.backends["linux"]
+        app = self.api.information("chatgpt")
+
+        document = self.home / "report.txt"
+        document.write_text("NordOS document handoff")
+
+        observed = {}
+
+        class Authorizer:
+            def authorize_resource_share(self, permission):
+                observed["permission"] = permission
+                return 0
+
+        self.api.permission_manager._authorizer = Authorizer()
+
+        def share_authorized_file(descriptor):
+            observed["descriptor_size"] = os.fstat(descriptor).st_size
+            return SimpleNamespace(document_id="abc123")
+
+        @contextmanager
+        def resource_scope(application, *args, **kwargs):
+            execution = SimpleNamespace(
+                identity=kwargs["identity"],
+                session=SimpleNamespace(
+                    share_authorized_file=share_authorized_file
+                ),
+                kernel_options=lambda: {},
             )
+            yield execution
+
+        with (
+            patch(
+                "nord_user_api.linux_resource_execution.LinuxResourceExecution",
+                side_effect=resource_scope
+            ),
+            patch(
+                "nord_user_api.wayland_execution.register_execution",
+                return_value=nullcontext(
+                    SimpleNamespace(endpoint=Path("/mock/wayland"))
+                )
+            ),
+            patch(
+                "nord_user_api.file_transfer.file_transfer_worker",
+                return_value=nullcontext()
+            ),
+            patch.object(
+                backend.kernel_api,
+                "architecture",
+                return_value="amd64"
+            ),
+            patch.object(
+                backend.kernel_api,
+                "execute_linux_runtime",
+                return_value=0
+            ) as execute,
+        ):
+            result = self.api.launch(
+                "chatgpt",
+                document=str(document),
+            )
+
+        expected = (
+            "/run/nord/user-space/Session/abc123/report.txt"
+        )
+
+        self.assertEqual(result["exit_code"], 0)
+        self.assertEqual(
+            execute.call_args.args[3],
+            (*app["arguments"], expected)
+        )
+        self.assertEqual(
+            observed["descriptor_size"],
+            len("NordOS document handoff")
+        )
+        self.assertIn("permission", observed)
 
 
     def make_pointer(self, **overrides):

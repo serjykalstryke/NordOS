@@ -384,11 +384,6 @@ class LinuxBackend(ApplicationBackend):
                 "Unsupported application architecture."
             )
 
-        if document is not None:
-            raise BackendError(
-                "Document connections are not implemented yet."
-            )
-
         if appliance:
             raise BackendError(
                 "Linux appliance execution is unsupported."
@@ -418,6 +413,68 @@ class LinuxBackend(ApplicationBackend):
             scope = nullcontext()
 
         with scope as execution, ExitStack() as stack:
+            launch_arguments = app["arguments"]
+
+            if document is not None:
+                if execution is None or permission_manager is None:
+                    raise BackendError(
+                        "Document access requires a resource execution."
+                    )
+
+                from .file_transfer import selected_file
+                from .resource_grants import ResourcePermissionError
+
+                try:
+                    document_path = Path(document)
+                    user_home = (
+                        Path(home) if home is not None else Path.home()
+                    )
+
+                    with selected_file(document_path, user_home) as (
+                        descriptor, parent_fd
+                    ):
+                        authorization = (
+                            permission_manager.authorize_file_share(
+                                identity, document_path
+                            )
+                        )
+
+                        if authorization is None:
+                            raise BackendError(
+                                "Document access was not authorized."
+                            )
+
+                        document_target = (
+                            permission_manager.grant_file_share(
+                                execution,
+                                user_home,
+                                document_path,
+                                descriptor,
+                                parent_fd,
+                                authorization,
+                            )
+                        )
+
+                except (
+                    OSError,
+                    ValueError,
+                    TypeError,
+                    ResourcePermissionError,
+                ) as error:
+                    raise BackendError(
+                        "Document could not be connected to Virtual User Space."
+                    ) from error
+
+                if document_target is None:
+                    raise BackendError(
+                        "Document could not be connected to Virtual User Space."
+                    )
+
+                launch_arguments = (
+                    *launch_arguments,
+                    str(document_target),
+                )
+
             options = (
                 execution.kernel_options()
                 if execution is not None else {}
@@ -464,7 +521,7 @@ class LinuxBackend(ApplicationBackend):
                     app["runtime"],
                     app["executable"],
                     data,
-                    app["arguments"],
+                    launch_arguments,
                     graphical=app["graphical"],
                     outbound=app["outbound"],
                     nested_userns=app["nested_userns"],

@@ -123,6 +123,30 @@ class ResourceGrantTest(unittest.TestCase):
                 self.session
             )
 
+    def test_temporary_working_copy_grant(self):
+        grant = ResourceGrant(
+            "chatgpt",
+            ResourceKind.FILE,
+            AccessMode.READ_WRITE,
+            GrantLifetime.SESSION,
+            self.session,
+            working_copy=True,
+        )
+
+        self.assertEqual(grant.access, AccessMode.READ_WRITE)
+        self.assertEqual(grant.lifetime, GrantLifetime.SESSION)
+        self.assertTrue(grant.working_copy)
+
+    def test_persistent_working_copy_rejected(self):
+        with self.assertRaises(ResourcePermissionError):
+            ResourceGrant(
+                "chatgpt",
+                ResourceKind.FILE,
+                AccessMode.READ_WRITE,
+                GrantLifetime.PERSISTENT,
+                working_copy=True,
+            )
+
     def test_temporary_directory_rejected(self):
         with self.assertRaises(ResourcePermissionError):
             ResourceGrant(
@@ -173,6 +197,24 @@ class ResourceGrantTest(unittest.TestCase):
                 FLAG_PERSISTENT,
                 ["read", "write"]
             )]
+        )
+
+    def test_temporary_working_copy_export(self):
+        grant = ResourceGrant(
+            "chatgpt",
+            ResourceKind.FILE,
+            AccessMode.READ_WRITE,
+            GrantLifetime.SESSION,
+            self.session,
+            working_copy=True,
+        )
+
+        with tempfile.TemporaryFile() as document:
+            self.adapter.export(document.fileno(), grant)
+
+        self.assertEqual(
+            self.portal.exports,
+            [(grant.isolation_identity, 0, ["read", "write"])]
         )
 
     def test_persistent_directory_export(self):

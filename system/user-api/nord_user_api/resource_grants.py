@@ -41,6 +41,7 @@ class ResourceGrant:
     access: AccessMode
     lifetime: GrantLifetime
     session: uuid.UUID | None = None
+    working_copy: bool = False
 
     def __post_init__(self):
         if not valid_identifier(self.application):
@@ -52,6 +53,7 @@ class ResourceGrant:
             isinstance(self.kind, ResourceKind)
             and isinstance(self.access, AccessMode)
             and isinstance(self.lifetime, GrantLifetime)
+            and isinstance(self.working_copy, bool)
         ):
             raise ResourcePermissionError(
                 "Invalid resource permission."
@@ -63,18 +65,24 @@ class ResourceGrant:
                     "Authenticated execution session required."
                 )
 
-            if (
-                self.access != AccessMode.READ
-                or self.kind != ResourceKind.FILE
-            ):
+            if self.kind != ResourceKind.FILE:
                 raise ResourcePermissionError(
-                    "One-time sharing permits individual "
-                    "read-only files."
+                    "Temporary sharing permits individual files."
                 )
 
-        elif self.session is not None:
+            if self.access == AccessMode.READ_WRITE:
+                if not self.working_copy:
+                    raise ResourcePermissionError(
+                        "Temporary write access requires a working copy."
+                    )
+            elif self.working_copy:
+                raise ResourcePermissionError(
+                    "Working copies require read/write access."
+                )
+
+        elif self.session is not None or self.working_copy:
             raise ResourcePermissionError(
-                "Persistent connections are not session-bound."
+                "Working copies must be session-bound."
             )
 
     def validate_descriptor(self, descriptor):
@@ -141,4 +149,16 @@ class ExecutionIdentity:
             AccessMode.READ,
             GrantLifetime.SESSION,
             self.session
+        )
+
+    def temporary_working_copy_grant(self):
+        """Construct policy for an application-owned writable copy."""
+
+        return ResourceGrant(
+            self.application,
+            ResourceKind.FILE,
+            AccessMode.READ_WRITE,
+            GrantLifetime.SESSION,
+            self.session,
+            working_copy=True,
         )

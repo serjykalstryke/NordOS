@@ -3,7 +3,9 @@
 #include <base/user_api.h>
 
 #include <chrono>
+#include <cerrno>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -69,15 +71,17 @@ int main()
     };
 
 
-    auto requestFileCapability = [&]()
+    auto requestFileCapability = [&](
+        const std::string& capability,
+        const std::string& access)
         -> std::optional<UserApiClient::Result>
     {
         std::optional<UserApiClient::Result> result;
 
         if (!client.requestCapability(
-                "documents.read",
+                capability,
                 "file",
-                "read",
+                access,
                 "once",
                 [&](auto response) {
                     result = std::move(response);
@@ -163,7 +167,8 @@ int main()
     }
 
 
-    auto rejectedCapability = requestFileCapability();
+    auto rejectedCapability = requestFileCapability(
+        "documents.read", "read");
 
     if (!rejectedCapability || rejectedCapability->ok ||
         rejectedCapability->error !=
@@ -172,7 +177,8 @@ int main()
         return 9;
     }
 
-    auto selected = requestFileCapability();
+    auto selected = requestFileCapability(
+        "documents.read", "read");
 
     if (!selected || !selected->ok ||
         !selected->data["approved"].toBool() ||
@@ -220,8 +226,106 @@ int main()
         return 14;
     }
 
+    // Request a separate writable working copy.
+    auto writableSelection = requestFileCapability(
+        "documents.write", "write");
+
+    if (!writableSelection || !writableSelection->ok ||
+        !writableSelection->data["approved"].toBool() ||
+        !writableSelection->data["provisioned"].toBool()) {
+        std::cerr << "Writable capability provisioning failed: "
+                  << (writableSelection
+                      ? writableSelection->error
+                      : "No response")
+                  << "\n";
+        return 15;
+    }
+
+    const auto writablePath =
+        writableSelection->data["path"].toString();
+
+    if (writablePath.rfind(
+            "/run/nord/user-space/Session/", 0) != 0) {
+        std::cerr << "Invalid writable Session resource path.\n";
+        return 16;
+    }
+
+    // The working copy must initially contain the selected document.
+    errno = 0;
+
+    std::ifstream workingCopyInput(
+        writablePath, std::ios::binary);
+
+    if (!workingCopyInput.is_open()) {
+        std::error_code pathError;
+        const bool exists =
+            std::filesystem::exists(writablePath, pathError);
+
+        std::cerr
+            << "Working copy could not be read."
+            << "\nPath: " << writablePath
+            << "\nExists: " << exists
+            << "\nFilesystem error: " << pathError.message()
+            << "\nErrno: " << errno
+            << " (" << std::strerror(errno) << ")\n";
+
+        return 17;
+    }
+
+    const std::string originalWorkingCopy(
+        (std::istreambuf_iterator<char>(workingCopyInput)),
+        std::istreambuf_iterator<char>());
+
+    workingCopyInput.close();
+
+    if (originalWorkingCopy !=
+        "NordOS native capability probe") {
+        std::cerr << "Working copy contents are incorrect.\n";
+        return 18;
+    }
+
+    // Modify the working copy through the native application.
+    const std::string modifiedContents =
+        "NordOS native working copy modified";
+
+    {
+        std::ofstream output(
+            writablePath,
+            std::ios::binary | std::ios::trunc);
+
+        if (!output.is_open()) {
+            std::cerr << "Working copy could not be opened for writing.\n";
+            return 19;
+        }
+
+        output.write(
+            modifiedContents.data(),
+            static_cast<std::streamsize>(modifiedContents.size()));
+
+        if (!output) {
+            std::cerr << "Working copy modification failed.\n";
+            return 20;
+        }
+    }
+
+    // Verify the modified contents through the native filesystem view.
+    std::ifstream modifiedInput(
+        writablePath, std::ios::binary);
+
+    const std::string verifiedContents(
+        (std::istreambuf_iterator<char>(modifiedInput)),
+        std::istreambuf_iterator<char>());
+
+    if (verifiedContents != modifiedContents) {
+        std::cerr << "Working copy modification was not retained.\n";
+        return 21;
+    }
+
     std::cout
         << "Native resource capability validated.\n";
+
+    std::cout
+        << "Native C++ writable working copy validated.\n";
 
     std::cout
         << "Native C++ sealed document transport validated.\n";

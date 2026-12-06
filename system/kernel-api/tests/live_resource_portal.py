@@ -20,6 +20,10 @@ from nord_user_api.document_portal import (
     DocumentPortalAdapter,
 )
 
+from nord_kernel_api.adapters.linux_resources import (
+    resource_arguments,
+)
+
 
 def expect_denied(path, mode=os.O_RDONLY):
     try:
@@ -249,7 +253,15 @@ import sys
 
 from pathlib import Path
 
-path = Path("/documents") / sys.argv[1] / sys.argv[2]
+path = (
+    Path("/run/nord/user-space/Session")
+    / sys.argv[1]
+    / sys.argv[2]
+)
+
+assert not Path(sys.argv[3]).exists(), (
+    "Original host document is unexpectedly visible."
+)
 
 assert path.read_text() == "Read-only document."
 
@@ -290,15 +302,17 @@ print("Running sandbox correctly rejected revoked access.")
                 "--proc", "/proc",
                 "--dev", "/dev",
                 "--tmpfs", "/tmp",
-                "--bind",
-                str(adapter.view(temporary_a)),
-                "/documents",
+                *resource_arguments((
+                    persistent_read.isolation_identity,
+                    temporary_a.isolation_identity,
+                )),
                 "--remount-ro", "/",
                 "--chdir", "/",
                 "--",
                 "/usr/bin/python3", "-I", "-c", probe,
                 session_resource.document_id,
-                readonly.name
+                readonly.name,
+                str(readonly),
             ],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,

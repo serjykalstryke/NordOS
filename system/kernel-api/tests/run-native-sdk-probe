@@ -60,6 +60,13 @@ export NORD_NATIVE_BASE_LIBRARY="$LIBRARY"
 echo
 echo "=== Native C++ integration test ==="
 
+if [[ "${NORD_TEST_DESKTOP_PICKER:-0}" == 1 ]]; then
+    PYTHONPATH="$PYTHONPATH:$PWD/system/kernel-api/tests" \
+        python3 -m unittest -v test_capability_provisioning \
+        test_native_runtime.NativeRuntimeTest.test_live_native_sdk_pipeline
+    exit 0
+fi
+
 python3 -m unittest discover \
     -s system/kernel-api/tests \
     -p test_native_runtime.py -v
