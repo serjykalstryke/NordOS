@@ -130,21 +130,23 @@ class CapabilityProvisioningTest(unittest.TestCase):
         chosen.write_bytes(b"chosen by the user")
         self.authorizer.select_file.return_value = chosen
 
-        def share(descriptor):
+        def create_working_copy(descriptor, filename, **options):
             mode = fcntl.fcntl(descriptor, fcntl.F_GETFL) & os.O_ACCMODE
             self.assertEqual(mode, os.O_RDONLY)
             self.assertEqual(os.read(descriptor, 64), b"chosen by the user")
+            self.assertEqual(filename, chosen.name)
+            self.assertEqual(options, {"read_only": True})
             return SimpleNamespace(document_id="abc123")
 
         self.execution.session = SimpleNamespace(
-            share_authorized_file=Mock(side_effect=share),
+            create_working_copy=Mock(side_effect=create_working_copy),
         )
 
         self.assertEqual(
             self.provision(),
             "/run/nord/user-space/Session/abc123/selected text.txt",
         )
-        self.execution.session.share_authorized_file.assert_called_once()
+        self.execution.session.create_working_copy.assert_called_once()
 
     def test_documents_write_provisions_session_working_copy(self):
         documents = self.home / "Documents"

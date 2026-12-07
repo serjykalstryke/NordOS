@@ -626,7 +626,7 @@ for directory in (
 ):
     assert not Path(directory).exists()
 
-assert os.environ["HOME"] == "/data"
+assert os.environ["HOME"] == "/home/nord"
 assert os.environ["WAYLAND_DISPLAY"] == "wayland-0"
 assert os.environ["NORD_GPU_RENDER_NODE"]
 assert os.environ["NORD_USER_API_CHANNEL"] == "stdin-seqpacket-v1"

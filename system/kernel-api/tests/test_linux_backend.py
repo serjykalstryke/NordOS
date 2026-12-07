@@ -169,6 +169,9 @@ class LinuxBackendTest(unittest.TestCase):
 
             execution = SimpleNamespace(
                 identity=identity,
+                session=SimpleNamespace(
+                    reconcile_revoked_documents=lambda: []
+                ),
                 kernel_options=lambda: {
                     "resource_identities": (persistent, session)
                 }
@@ -300,6 +303,9 @@ class LinuxBackendTest(unittest.TestCase):
 
             execution = SimpleNamespace(
                 identity=kwargs["identity"],
+                session=SimpleNamespace(
+                    reconcile_revoked_documents=lambda: []
+                ),
                 kernel_options=lambda: {
                     "resource_identities": (
                         "persistent-id",
@@ -402,8 +408,10 @@ class LinuxBackendTest(unittest.TestCase):
 
         self.api.permission_manager._authorizer = Authorizer()
 
-        def share_authorized_file(descriptor):
+        def create_working_copy(descriptor, filename, **options):
             observed["descriptor_size"] = os.fstat(descriptor).st_size
+            observed["working_copy_name"] = filename
+            observed["working_copy_options"] = options
             return SimpleNamespace(document_id="abc123")
 
         @contextmanager
@@ -411,7 +419,8 @@ class LinuxBackendTest(unittest.TestCase):
             execution = SimpleNamespace(
                 identity=kwargs["identity"],
                 session=SimpleNamespace(
-                    share_authorized_file=share_authorized_file
+                    create_working_copy=create_working_copy,
+                    reconcile_revoked_documents=lambda: [],
                 ),
                 kernel_options=lambda: {},
             )

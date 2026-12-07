@@ -197,6 +197,296 @@ class FileTransferWorkerTest(unittest.TestCase):
         self.assertFalse(placeholder_directory.exists())
 
 
+    def test_live_control_protocol_authorizes_and_delivers_drop(self):
+        import array
+        import select
+        import threading
+
+        self.worker.connection.close()
+
+        server, client = socket.socketpair(
+            socket.AF_UNIX,
+            socket.SOCK_SEQPACKET,
+        )
+
+        self.connection.control = server
+        self.worker.connection = server
+
+        owned = []
+
+        def make_pipe():
+            read_fd, write_fd = os.pipe()
+            owned.extend((read_fd, write_fd))
+            return read_fd, write_fd
+
+        def close_owned(descriptor):
+            if descriptor in owned:
+                os.close(descriptor)
+                owned.remove(descriptor)
+
+        def send_descriptor(command, descriptor):
+            packet = f"{command} 1".encode("ascii")
+
+            sent = client.sendmsg(
+                [packet],
+                [
+                    (
+                        socket.SOL_SOCKET,
+                        socket.SCM_RIGHTS,
+                        array.array("i", [descriptor]),
+                    )
+                ],
+            )
+
+            self.assertEqual(sent, len(packet))
+            close_owned(descriptor)
+
+        thread = threading.Thread(
+            target=self.worker.serve,
+            daemon=True,
+        )
+
+        try:
+            thread.start()
+
+            # Prepare the selected User Space document.
+            source_read, source_write = make_pipe()
+
+            payload = (self.file.as_uri() + "\r\n").encode("ascii")
+
+            self.assertEqual(
+                os.write(source_write, payload),
+                len(payload),
+            )
+
+            close_owned(source_write)
+
+            send_descriptor(
+                "NORD-FILE-PREPARE-1",
+                source_read,
+            )
+
+            # Register the destination URI recipient.
+            recipient_read, recipient_write = make_pipe()
+
+            send_descriptor(
+                "NORD-FILE-URI-1",
+                recipient_write,
+            )
+
+            # Commit authorization through the actual control protocol.
+            acknowledgement_read, acknowledgement_write = make_pipe()
+
+            send_descriptor(
+                "NORD-FILE-COMMIT-1",
+                acknowledgement_write,
+            )
+
+            ready, _, _ = select.select(
+                [acknowledgement_read],
+                [],
+                [],
+                3.0,
+            )
+
+            self.assertTrue(
+                ready,
+                "File transfer worker did not acknowledge authorization.",
+            )
+
+            acknowledgement = os.read(acknowledgement_read, 1)
+
+            self.assertEqual(acknowledgement, b"1")
+
+            ready, _, _ = select.select(
+                [recipient_read],
+                [],
+                [],
+                3.0,
+            )
+
+            self.assertTrue(
+                ready,
+                "Authorized resource URI was not delivered.",
+            )
+
+            received = os.read(recipient_read, 4096)
+
+            self.assertEqual(
+                received,
+                (self.target.as_uri() + "\r\n").encode("ascii"),
+            )
+
+            self.manager.authorize_file_share.assert_called_once_with(
+                self.identity,
+                self.file,
+            )
+
+            self.manager.grant_file_share.assert_called_once()
+
+            close_owned(acknowledgement_read)
+            close_owned(recipient_read)
+
+        finally:
+            self.worker.stopped.set()
+            thread.join(timeout=2)
+
+            for descriptor in reversed(owned):
+                try:
+                    os.close(descriptor)
+                except OSError:
+                    pass
+
+            client.close()
+            server.close()
+
+            self.assertFalse(
+                thread.is_alive(),
+                "File transfer worker did not terminate.",
+            )
+
+
+    def test_registered_execution_drives_cpp_file_drop(self):
+        # MultipleFileTransferTest inherits the fixture tests.
+        # Run this cross-process integration test only once.
+        if type(self) is not FileTransferWorkerTest:
+            self.skipTest("Cross-process integration runs in the base fixture.")
+
+        import os
+        import select
+        import subprocess
+        import threading
+        import uuid
+
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from nord_user_api.file_transfer import FileTransferWorker
+        from nord_user_api.wayland_execution import register_execution
+
+        binary = os.environ.get(
+            "NORD_EXECUTION_BRIDGE_TEST_BINARY"
+        )
+
+        if not binary:
+            self.skipTest("C++ execution bridge test binary was not supplied.")
+
+        runtime = Path("/run/user") / str(os.getuid())
+
+        self.assertTrue(runtime.is_dir())
+
+        display = "nord-transfer-" + uuid.uuid4().hex
+        control_path = runtime / (display + "-execution.control")
+
+        self.manager.authorize_file_share.reset_mock()
+        self.manager.grant_file_share.reset_mock()
+
+        bridge = subprocess.Popen(
+            [binary, str(control_path)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+        )
+
+        try:
+            ready, _, _ = select.select(
+                [bridge.stdout],
+                [],
+                [],
+                5,
+            )
+
+            if not ready:
+                bridge.kill()
+                stdout, stderr = bridge.communicate(timeout=5)
+                self.fail(
+                    "C++ bridge did not become ready. "
+                    f"stdout={stdout!r}, stderr={stderr!r}"
+                )
+
+            self.assertEqual(
+                bridge.stdout.readline().strip(),
+                "READY",
+            )
+
+            with patch.dict(
+                os.environ,
+                {"WAYLAND_DISPLAY": display},
+            ):
+                with register_execution(self.identity) as registered:
+                    worker = FileTransferWorker(
+                        self.execution,
+                        registered,
+                        self.home,
+                    )
+
+                    thread = threading.Thread(
+                        target=worker.serve,
+                        daemon=True,
+                    )
+
+                    thread.start()
+
+                    try:
+                        bridge.stdin.write(
+                            str(registered.endpoint) + "\n"
+                            + self.identity.application + "\n"
+                            + self.identity.session.hex + "\n"
+                            + self.file.as_uri() + "\n"
+                            + self.target.as_uri() + "\n"
+                        )
+
+                        bridge.stdin.flush()
+
+                        try:
+                            stdout, stderr = bridge.communicate(
+                                timeout=20
+                            )
+                        except subprocess.TimeoutExpired:
+                            bridge.kill()
+                            stdout, stderr = bridge.communicate(timeout=5)
+
+                            self.fail(
+                                "Cross-process file transfer timed out. "
+                                f"stdout={stdout!r}, stderr={stderr!r}"
+                            )
+
+                        self.assertEqual(
+                            bridge.returncode,
+                            0,
+                            f"C++ bridge failed. stdout={stdout!r}, "
+                            f"stderr={stderr!r}",
+                        )
+
+                        self.assertIn(
+                            "=== CROSS-PROCESS FILE TRANSFER PASSED ===",
+                            stdout,
+                        )
+
+                    finally:
+                        worker.stopped.set()
+                        thread.join(timeout=2)
+
+                        self.assertFalse(
+                            thread.is_alive(),
+                            "File transfer worker did not terminate.",
+                        )
+
+            self.manager.authorize_file_share.assert_called_once_with(
+                self.identity,
+                self.file,
+            )
+
+            self.manager.grant_file_share.assert_called_once()
+
+        finally:
+            if bridge.poll() is None:
+                bridge.kill()
+                bridge.communicate(timeout=5)
+
+
     def test_worker_shutdown_cancels_outstanding_transfer_and_joins_thread(self):
         import threading
         from unittest.mock import patch

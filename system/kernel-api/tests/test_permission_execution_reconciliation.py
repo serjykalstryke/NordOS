@@ -138,6 +138,7 @@ class ExecutionLifecycleReconciliationTest(unittest.TestCase):
             / str(os.getuid())
             / "doc"
         )
+        adapter.list_connections.return_value = []
 
         manager = Mock()
         manager.reconcile_execution.side_effect = (
