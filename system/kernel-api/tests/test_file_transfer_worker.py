@@ -487,6 +487,174 @@ class FileTransferWorkerTest(unittest.TestCase):
                 bridge.communicate(timeout=5)
 
 
+
+    def test_registered_execution_drives_compositor_file_drop(self):
+        # This cross-process test runs once, not in inherited fixtures.
+        if type(self) is not FileTransferWorkerTest:
+            self.skipTest("Compositor integration runs in the base fixture.")
+
+        import os
+        import select
+        import subprocess
+        import threading
+        import time
+        import uuid
+
+        from unittest.mock import patch
+
+        from nord_user_api.wayland_execution import register_execution
+
+        binary = os.environ.get("NORD_DND_PROTOCOL_TEST_BINARY")
+
+        if not binary:
+            self.skipTest("Compositor DND test binary was not supplied.")
+
+        runtime = Path("/run/user") / str(os.getuid())
+        self.assertTrue(runtime.is_dir())
+
+        display = "nord-dnd-" + uuid.uuid4().hex
+
+        self.manager.authorize_file_share.reset_mock()
+        self.manager.grant_file_share.reset_mock()
+
+        environment = os.environ.copy()
+        environment.update({
+            "WAYLAND_DISPLAY": display,
+            "NORD_DND_PYTHON_WORKER": "1",
+        })
+
+        bridge = subprocess.Popen(
+            [
+                binary,
+                "--gtest_filter="
+                "DndProtocol.ExecutionRegisteredFileDropWaitsForAuthorization",
+            ],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            bufsize=0,
+            env=environment,
+        )
+
+        ready_output = bytearray()
+        marker = b"NORD-DND-READY\n"
+
+        try:
+            deadline = time.monotonic() + 5
+
+            while marker not in ready_output:
+                remaining = deadline - time.monotonic()
+
+                if remaining <= 0:
+                    break
+
+                ready, _, _ = select.select(
+                    [bridge.stdout], [], [], remaining
+                )
+
+                if not ready:
+                    break
+
+                chunk = os.read(bridge.stdout.fileno(), 4096)
+
+                if not chunk:
+                    break
+
+                ready_output.extend(chunk)
+
+            if marker not in ready_output:
+                bridge.kill()
+                stdout, stderr = bridge.communicate(timeout=5)
+
+                self.fail(
+                    "Compositor DND test did not become ready. "
+                    f"stdout={bytes(ready_output) + stdout!r}, "
+                    f"stderr={stderr!r}"
+                )
+
+            with patch.dict(
+                os.environ,
+                {"WAYLAND_DISPLAY": display},
+            ):
+                with register_execution(self.identity) as registered:
+                    worker = FileTransferWorker(
+                        self.execution,
+                        registered,
+                        self.home,
+                    )
+
+                    thread = threading.Thread(
+                        target=worker.serve,
+                        daemon=True,
+                    )
+
+                    thread.start()
+
+                    try:
+                        payload = (
+                            str(registered.endpoint) + "\n"
+                            + self.identity.application + "\n"
+                            + self.identity.session.hex + "\n"
+                            + self.file.as_uri() + "\n"
+                            + self.target.as_uri() + "\n"
+                        ).encode()
+
+                        try:
+                            stdout, stderr = bridge.communicate(
+                                input=payload,
+                                timeout=20,
+                            )
+                        except subprocess.TimeoutExpired:
+                            bridge.kill()
+                            stdout, stderr = bridge.communicate(timeout=5)
+
+                            self.fail(
+                                "Compositor DND integration timed out. "
+                                f"stdout={bytes(ready_output) + stdout!r}, "
+                                f"stderr={stderr!r}"
+                            )
+
+                    finally:
+                        worker.stopped.set()
+                        thread.join(timeout=2)
+
+                        self.assertFalse(
+                            thread.is_alive(),
+                            "File transfer worker did not terminate.",
+                        )
+
+            combined_output = bytes(ready_output) + stdout
+
+            self.assertEqual(
+                bridge.returncode,
+                0,
+                f"Compositor DND failed. stdout={combined_output!r}, "
+                f"stderr={stderr!r}",
+            )
+
+            self.assertIn(
+                b"ExecutionRegisteredFileDropWaitsForAuthorization",
+                combined_output,
+            )
+
+            self.assertIn(
+                b"[  PASSED  ] 1 test.",
+                combined_output,
+            )
+
+            self.manager.authorize_file_share.assert_called_once_with(
+                self.identity,
+                self.file,
+            )
+
+            self.manager.grant_file_share.assert_called_once()
+
+        finally:
+            if bridge.poll() is None:
+                bridge.kill()
+                bridge.communicate(timeout=5)
+
+
     def test_worker_shutdown_cancels_outstanding_transfer_and_joins_thread(self):
         import threading
         from unittest.mock import patch
