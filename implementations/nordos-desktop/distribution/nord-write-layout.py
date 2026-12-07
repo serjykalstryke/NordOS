@@ -19,6 +19,7 @@ def apply_layout(
     backend.parent.mkdir(parents=True, exist_ok=True)
 
     shutil.move(str(bundle.parent), str(backend))
+    bundle.parent.parent.rmdir()
 
     runtime = backend / "Contents/Runtime"
 
@@ -27,12 +28,13 @@ def apply_layout(
         str(runtime)
     )
 
-    (app / "usr/lib/nord-write").symlink_to(
-        native_bundle / "Contents/Runtime"
-    )
-
-    (app / "Applications/Nord Write.app").symlink_to(
-        native_bundle
+    # The Kernel API mounts the bundle at /app in a confined launch.
+    bundle_launcher = backend / "Contents/MacOS/launch"
+    bundle_launcher.write_text(
+        '#!/bin/sh\n'
+        'runtime="${0%/*}/../Runtime"\n'
+        'export NORD_WRITE_SYNC_HELPER="$runtime/sync.py"\n'
+        'exec "$runtime/editor" "$@"\n'
     )
 
     manifest = backend / "Contents/Info.plist"
@@ -43,6 +45,7 @@ def apply_layout(
     ] = "nordos"
 
     data["NordOSPayload"] = str(native_bundle)
+    data["NordOSRuntimeProfile"] = "isolated-graphical-v1"
 
     icon = backend / "Contents/Resources/icon.svg"
 
@@ -68,17 +71,24 @@ def apply_layout(
                 (entry.stat().st_mode & 0o7777) & ~0o022
             )
 
-
     launcher = app / "usr/bin/nord-write"
     launcher.unlink()
 
     launcher.write_text(
         '#!/bin/sh\n'
-        'exec "/ApplicationSpace/NordOS/Applications/'
-        'Nord Write.app/Contents/MacOS/launch" "$@"\n'
+        'exec /usr/local/bin/nord-user-api launch nord-write "$@"\n'
     )
 
     launcher.chmod(0o755)
+
+    desktop = app / "usr/share/applications/org.nordos.write.desktop"
+    entries = desktop.read_text().splitlines(keepends=True)
+    desktop.write_text("".join(
+        "Exec=/usr/local/bin/nord-user-api launch nord-write\n"
+        if line.startswith("Exec=") else line
+        for line in entries
+        if not line.startswith("MimeType=")
+    ))
 
     cloud = service / native_cloud.relative_to("/")
     cloud.parent.mkdir(parents=True, exist_ok=True)

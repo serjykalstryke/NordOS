@@ -321,7 +321,7 @@ class NativeRuntimeTest(unittest.TestCase):
                 f"\n{selected_file.parent}\n"
                 f"Select {selected_file.name}, click Open, then Allow once for read access."
                 "\nIn the third picker, select the same file again, "
-                "click Open, then Allow editing once for a temporary working copy.",
+                "click Open, then Allow synchronization once for ongoing document synchronization.",
                 flush=True,
             )
             picker = NativeAuthorizer()
@@ -391,7 +391,7 @@ class NativeRuntimeTest(unittest.TestCase):
             [
                 ("documents.read", "file", "read", "once"),
                 ("documents.read", "file", "read", "once"),
-                ("documents.write", "file", "write", "once"),
+                ("documents.sync", "file", "write", "once"),
             ],
         )
 

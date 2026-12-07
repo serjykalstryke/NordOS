@@ -206,6 +206,145 @@ class PermissionManager:
                 "Could not reconcile persistent application permissions."
             ) from error
 
+    def persistent_document_catalog(self, execution):
+        """Expose authorized session copies, never original host paths."""
+
+        documents = getattr(execution, "provisioned_documents", {})
+        permissions = self._registry().list_permissions(
+            execution.identity.application
+        )
+
+        result = []
+        seen = set()
+
+        for permission in permissions:
+            if (
+                permission["capability"] != "documents.sync"
+                or permission["resource_kind"] != "file"
+                or permission["access"] not in ("write", "read_write")
+                or permission["lifetime"] != "persistent"
+                or permission["state"] != "active"
+                or permission["connection_id"] is not None
+            ):
+                continue
+
+            original = Path(permission["resource_scope"])
+            target = documents.get(original)
+
+            if target is None or original in seen:
+                continue
+
+            target = Path(target)
+
+            if target.parent.parent != VirtualUserSpace.SESSION:
+                continue
+
+            seen.add(original)
+
+            result.append({
+                "permission_id": str(permission["id"]),
+                "document_id": target.parent.name,
+                "path": str(target),
+            })
+
+        return result
+
+    def persistent_document_catalog(self, execution):
+        """Expose authorized session copies, never original host paths."""
+
+        documents = getattr(execution, "provisioned_documents", {})
+        permissions = self._registry().list_permissions(
+            execution.identity.application
+        )
+
+        result = []
+        seen = set()
+
+        for permission in permissions:
+            if (
+                permission["capability"] != "documents.sync"
+                or permission["resource_kind"] != "file"
+                or permission["access"] not in ("write", "read_write")
+                or permission["lifetime"] != "persistent"
+                or permission["state"] != "active"
+                or permission["connection_id"] is not None
+            ):
+                continue
+
+            original = Path(permission["resource_scope"])
+            target = documents.get(original)
+
+            if target is None or original in seen:
+                continue
+
+            target = Path(target)
+
+            if target.parent.parent != VirtualUserSpace.SESSION:
+                continue
+
+            seen.add(original)
+
+            result.append({
+                "permission_id": str(permission["id"]),
+                "document_id": target.parent.name,
+                "path": str(target),
+            })
+
+        return result
+
+    def provision_persistent_documents(self, execution):
+        """Materialize authorized documents for a new application session."""
+
+        identity = execution.identity
+        virtual_space = VirtualUserSpace(identity)
+        provisioned = {}
+
+        permissions = self._registry().list_permissions(
+            identity.application
+        )
+
+        for permission in permissions:
+            if (
+                permission["capability"] != "documents.sync"
+                or permission["resource_kind"] != "file"
+                or permission["access"] not in ("write", "read_write")
+                or permission["lifetime"] != "persistent"
+                or permission["state"] != "active"
+                or permission["connection_id"] is not None
+            ):
+                continue
+
+            path = Path(permission["resource_scope"])
+
+            if not path.is_absolute() or path in provisioned:
+                continue
+
+            # The host resolves the authorized resource.
+            # Never export its original descriptor to the application.
+            try:
+                with selected_file(path, self._home) as (descriptor, parent_fd):
+                    target = DocumentTarget.capture(
+                        self._home, path, descriptor, parent_fd
+                    )
+
+                    resource = execution.session.create_working_copy(
+                        descriptor,
+                        path.name,
+                        target=target,
+                        sync_on_close=True,
+                    )
+
+                    provisioned[path] = virtual_space.session_file(
+                        resource.document_id,
+                        path.name,
+                    )
+
+            except FileNotFoundError:
+                # A deleted document is no longer available.
+                continue
+
+        return provisioned
+
     def authorize_capability(
         self, identity, capability, resource_kind, access, duration
     ):
@@ -248,13 +387,16 @@ class PermissionManager:
             resource_kind != "file"
             or access not in ("read", "write")
             or duration != "once"
-            or (access == "write" and capability != "documents.write")
             or (
-                capability == "documents.write"
+                access == "write"
+                and capability not in ("documents.write", "documents.sync")
+            )
+            or (
+                capability in ("documents.write", "documents.sync")
                 and access != "write"
             )
             or (
-                capability == "documents.read"
+                capability in ("documents.read", "documents.import")
                 and access != "read"
             )
         ):
@@ -276,20 +418,30 @@ class PermissionManager:
     def provision_capability(
         self, execution, capability, resource_kind, access, duration
     ):
-        """Provision an original read-only file or a writable working copy."""
+        """Provision session access to a selected file or its private copy."""
 
         if (
             execution is None
             or resource_kind != "file"
             or access not in ("read", "write")
-            or duration != "once"
-            or (access == "write" and capability != "documents.write")
             or (
-                capability == "documents.write"
+                duration != "once"
+                and not (
+                    duration == "persistent"
+                    and capability == "documents.sync"
+                    and access == "write"
+                )
+            )
+            or (
+                access == "write"
+                and capability not in ("documents.write", "documents.sync")
+            )
+            or (
+                capability in ("documents.write", "documents.sync")
                 and access != "write"
             )
             or (
-                capability == "documents.read"
+                capability in ("documents.read", "documents.import")
                 and access != "read"
             )
         ):
@@ -318,7 +470,13 @@ class PermissionManager:
             filename=f"{resource_kind}; {access}; {duration}",
         )
 
-        select = getattr(self._authorizer, "select_file", None)
+        persistent_request = duration == "persistent"
+
+        select = getattr(
+            self._authorizer,
+            "select_persistent_file" if persistent_request else "select_file",
+            None,
+        )
 
         if not callable(select):
             return None
@@ -328,6 +486,19 @@ class PermissionManager:
 
             if selected is None:
                 return None
+
+            remember = False
+
+            if persistent_request:
+                if (
+                    not isinstance(selected, tuple)
+                    or len(selected) != 2
+                    or selected[1] not in ("once", "persistent")
+                ):
+                    return None
+
+                selected, approved_duration = selected
+                remember = approved_duration == "persistent"
 
             path = Path(selected)
 
@@ -341,6 +512,19 @@ class PermissionManager:
 
             if mount != expected or not path.is_absolute():
                 return None
+
+            if capability == "documents.import":
+                if path.is_relative_to(mount):
+                    path = execution.adapter.original_path(
+                        path.relative_to(mount)
+                    )
+                with selected_file(path, self._home) as (descriptor, _):
+                    resource = execution.session.create_working_copy(
+                        descriptor, path.name
+                    )
+                return str(VirtualUserSpace(identity).session_file(
+                    resource.document_id, path.name
+                ))
 
             if access == "write" and path.is_relative_to(mount):
                 path = execution.adapter.original_path(path.relative_to(mount))
@@ -358,16 +542,71 @@ class PermissionManager:
                     access,
                 )
 
-                target = self.grant_file_share(
-                    execution,
-                    self._home,
-                    path,
-                    descriptor,
-                    parent_fd,
-                    authorization,
+                documents = getattr(
+                    execution, "provisioned_documents", None
                 )
 
-                return str(target) if target is not None else None
+                existing = (
+                    documents.get(path)
+                    if capability == "documents.sync"
+                    and isinstance(documents, dict)
+                    else None
+                )
+
+                target = existing
+
+                if target is None:
+                    target = self.grant_file_share(
+                        execution,
+                        self._home,
+                        path,
+                        descriptor,
+                        parent_fd,
+                        authorization,
+                        sync_on_close=(capability == "documents.sync"),
+                    )
+
+                if target is None:
+                    return None
+
+                if remember:
+                    try:
+                        registry = self._registry()
+
+                        previous = registry.find(
+                            identity.application,
+                            "documents.sync",
+                            "file",
+                            str(path),
+                            "write",
+                        )
+
+                        if previous is None or previous["connection_id"] is not None:
+                            registry.grant(
+                                identity.application,
+                                "documents.sync",
+                                "file",
+                                str(path),
+                                "write",
+                            )
+
+                    except Exception as error:
+                        if existing is None:
+                            execution.session.discard_document(
+                                Path(target).parent.name
+                            )
+
+                        raise ResourcePermissionError(
+                            "Could not record persistent document permission."
+                        ) from error
+
+                if (
+                    capability == "documents.sync"
+                    and isinstance(documents, dict)
+                ):
+                    documents[path] = Path(target)
+
+                return str(target)
 
         except (
             OSError,
@@ -380,7 +619,8 @@ class PermissionManager:
 
     def grant_file_share(
         self, execution, home, path,
-        descriptor, parent_fd, authorization
+        descriptor, parent_fd, authorization, *,
+        sync_on_close=False,
     ):
         """Issue and provision an authorized resource grant."""
 
@@ -411,8 +651,14 @@ class PermissionManager:
                 )
             else:
                 target = DocumentTarget.capture(home, path, descriptor, parent_fd)
+                copy_options = (
+                    {"sync_on_close": True} if sync_on_close else {}
+                )
                 resource = execution.session.create_working_copy(
-                    descriptor, path.name, target=target,
+                    descriptor,
+                    path.name,
+                    target=target,
+                    **copy_options,
                 )
 
             return VirtualUserSpace(

@@ -25,6 +25,8 @@ ALLOWED_OPERATIONS = {
         "version", "operation", "capability",
         "resource", "access", "duration"
     },
+    "documents.session": {"version", "operation"},
+    "documents.session": {"version", "operation"},
     "documents.commit": {"version", "operation", "document_id"},
     "documents.folders": {
         "version", "operation", "folder"
@@ -148,6 +150,36 @@ class SessionBroker:
 
             request["application"] = self._application_id
 
+            if operation == "documents.session":
+                if self._execution is None:
+                    return failure("Resource execution unavailable.")
+
+                manager = self._user_api.permission_manager
+                documents = manager.persistent_document_catalog(
+                    self._execution
+                )
+
+                return {
+                    "version": API_VERSION,
+                    "ok": True,
+                    "result": {"documents": documents},
+                }
+
+            if operation == "documents.session":
+                if self._execution is None:
+                    return failure("Resource execution unavailable.")
+
+                manager = self._user_api.permission_manager
+                documents = manager.persistent_document_catalog(
+                    self._execution
+                )
+
+                return {
+                    "version": API_VERSION,
+                    "ok": True,
+                    "result": {"documents": documents},
+                }
+
             if operation == "documents.commit":
                 if self._execution is None:
                     return failure("Resource execution unavailable.")
@@ -226,11 +258,31 @@ class SessionBroker:
                     "provisioned": True,
                     "path": target_path.as_posix(),
                 }
-                if request.get("capability") == "documents.write":
+                if request.get("capability") in ("documents.write", "documents.sync"):
                     parts = target_path.relative_to(session_root).parts
                     if len(parts) != 2:
                         return failure("Invalid writable document path.")
                     result["document_id"] = parts[0]
+
+                    if request.get("capability") == "documents.sync":
+                        catalog = manager.persistent_document_catalog(
+                            self._execution
+                        )
+                        for document in catalog:
+                            if document["path"] == result["path"]:
+                                result["permission_id"] = document["permission_id"]
+                                break
+
+                    if request.get("capability") == "documents.sync":
+                        catalog = manager.persistent_document_catalog(
+                            self._execution
+                        )
+
+                        for document in catalog:
+                            if document["path"] == result["path"]:
+                                result["permission_id"] = document["permission_id"]
+                                break
+
                 return {"version": API_VERSION, "ok": True, "result": result}
 
             result = self._user_api.request(request)

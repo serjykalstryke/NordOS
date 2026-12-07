@@ -6,14 +6,16 @@ import os
 import tempfile
 import unittest
 
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from nord_user_api.confined_session import SessionBroker
 from nord_user_api.document_portal import DocumentPortalAdapter
+from nord_user_api.file_transfer import selected_file
 from nord_user_api.permission_manager import PermissionManager
-from nord_user_api.resource_grants import ExecutionIdentity
+from nord_user_api.resource_grants import ExecutionIdentity, ResourcePermissionError
 from nord_user_api.resource_session import ResourceSession
 
 from test_resource_session import MockAdapter
@@ -21,8 +23,8 @@ from test_resource_session import MockAdapter
 
 class DocumentWritebackTest(unittest.TestCase):
     def setUp(self):
-        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.document = home / "report.txt"
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.document = self.home / "report.txt"
         self.document.write_bytes(b"original")
         self.document.chmod(0o640)
         self.adapter = MockAdapter()
@@ -37,7 +39,7 @@ class DocumentWritebackTest(unittest.TestCase):
             identity=identity, adapter=self.adapter, session=self.session
         )
         api = SimpleNamespace(
-            permission_manager=PermissionManager(self.authorizer, home=home)
+            permission_manager=PermissionManager(self.authorizer, home=self.home)
         )
         self.broker = SessionBroker(api, identity.application, identity, execution)
 
@@ -46,9 +48,9 @@ class DocumentWritebackTest(unittest.TestCase):
             "version": 1, "operation": operation, **fields
         }).encode())
 
-    def edit(self, contents):
+    def edit(self, contents, capability="documents.write"):
         response = self.request(
-            "capabilities.request", capability="documents.write",
+            "capabilities.request", capability=capability,
             resource={"kind": "file"}, access="write", duration="once",
         )
         self.assertTrue(response["ok"], response)
@@ -60,6 +62,70 @@ class DocumentWritebackTest(unittest.TestCase):
         fd = self.adapter.descriptors[document_id]
         os.ftruncate(fd, 0)
         os.pwrite(fd, contents, 0)
+
+    def import_file(self):
+        return self.request(
+            "capabilities.request", capability="documents.import",
+            resource={"kind": "file"}, access="read", duration="once",
+        )
+
+    def test_import_releases_the_source_and_keeps_a_session_copy(self):
+        source_descriptors = []
+
+        @contextmanager
+        def observe_selection(path, home):
+            with selected_file(path, home) as opened:
+                source_descriptors.extend(opened)
+                yield opened
+
+        with patch("nord_user_api.permission_manager.selected_file", observe_selection):
+            response = self.import_file()
+
+        self.assertTrue(response["ok"], response)
+        result = response["result"]
+        path = Path(result["path"])
+        self.assertEqual(path.parent.parent, Path("/run/nord/user-space/Session"))
+        self.assertEqual(path.name, self.document.name)
+        self.assertNotIn("document_id", result)
+        self.assertEqual(len(source_descriptors), 2)
+        for descriptor in source_descriptors:
+            with self.assertRaises(OSError) as caught:
+                os.fstat(descriptor)
+            self.assertEqual(caught.exception.errno, errno.EBADF)
+
+        identifier = path.parent.name
+        imported = self.adapter.descriptors[identifier]
+        self.assertEqual(os.pread(imported, 8, 0), b"original")
+        copy_path = Path(os.readlink(f"/proc/self/fd/{imported}"))
+        self.assertNotEqual(copy_path, self.document)
+        self.write_copy(identifier, b"independent edit")
+        self.assertFalse(self.request("documents.commit", document_id=identifier)["ok"])
+        self.assertEqual(self.document.read_bytes(), b"original")
+        self.session.close()
+        self.assertFalse(copy_path.exists())
+        self.assertFalse(self.adapter.resources)
+        self.assertEqual(self.document.read_bytes(), b"original")
+
+    def test_import_denial_never_opens_the_source(self):
+        self.authorizer.select_file.return_value = None
+        with patch("nord_user_api.permission_manager.selected_file") as opened:
+            result = self.import_file()
+        self.assertFalse(result["ok"])
+        opened.assert_not_called()
+        self.assertFalse(self.adapter.resources)
+
+    def test_import_resolves_a_portal_selection_before_copying(self):
+        transport = self.adapter.transport
+        transport.call = Mock(return_value=(os.fsencode(self.document) + b"\0", {}))
+        self.adapter.original_path = DocumentPortalAdapter(transport).original_path
+        self.authorizer.select_file.return_value = (
+            transport.mount_point() / "by-app" / "test.selector" / "a0" / "report.txt"
+        )
+        response = self.import_file()
+        self.assertTrue(response["ok"], response)
+        identifier = Path(response["result"]["path"]).parent.name
+        self.assertEqual(os.pread(self.adapter.descriptors[identifier], 8, 0), b"original")
+        transport.call.assert_called_once_with("Info", "(s)", ("a0",))
 
     def test_save_updates_original_and_allows_another_save(self):
         original = self.document.stat()
@@ -76,6 +142,96 @@ class DocumentWritebackTest(unittest.TestCase):
         response = self.request("documents.commit", document_id=document_id)
         self.assertTrue(response["ok"], response)
         self.assertEqual(self.document.read_bytes(), b"second edit")
+
+    def test_sync_commits_pending_edits_when_session_closes(self):
+        document_id = self.edit(
+            b"pending sync", capability="documents.sync"
+        )
+
+        self.assertEqual(self.document.read_bytes(), b"original")
+
+        self.session.close()
+
+        self.assertEqual(self.document.read_bytes(), b"pending sync")
+        self.assertFalse(self.adapter.list_connections(self.session.grant))
+
+    def test_sync_saves_during_session_and_commits_later_edits_on_close(self):
+        document_id = self.edit(
+            b"first synchronized save", capability="documents.sync"
+        )
+
+        response = self.request(
+            "documents.commit", document_id=document_id
+        )
+        self.assertTrue(response["ok"], response)
+        self.assertEqual(
+            self.document.read_bytes(), b"first synchronized save"
+        )
+
+        self.write_copy(document_id, b"pending second save")
+        self.session.close()
+
+        self.assertEqual(
+            self.document.read_bytes(), b"pending second save"
+        )
+
+    def test_sync_conflict_preserves_original_and_recovery_copy(self):
+        self.edit(b"session edit", capability="documents.sync")
+        self.document.write_bytes(b"independent external edit")
+
+        with self.assertRaisesRegex(
+            ResourcePermissionError, "recovery copy"
+        ):
+            self.session.close()
+
+        self.assertEqual(
+            self.document.read_bytes(), b"independent external edit"
+        )
+
+        recovery_directory = (
+            self.home / ".local" / "share" / "nordos" / "recovery"
+        )
+        recovery_copies = list(
+            recovery_directory.glob("report.txt.conflict-*.recovery")
+        )
+
+        self.assertEqual(len(recovery_copies), 1)
+        self.assertEqual(
+            recovery_copies[0].read_bytes(), b"session edit"
+        )
+        self.assertEqual(
+            recovery_copies[0].stat().st_mode & 0o777, 0o600
+        )
+
+    def test_sync_rejects_read_access(self):
+        response = self.request(
+            "capabilities.request",
+            capability="documents.sync",
+            resource={"kind": "file"},
+            access="read",
+            duration="once",
+        )
+
+        self.assertFalse(response["ok"], response)
+        self.authorizer.select_file.assert_not_called()
+
+    def test_sync_authorization_requires_write_access(self):
+        self.authorizer.return_value = True
+        manager = self.broker._user_api.permission_manager
+
+        self.assertTrue(
+            manager.authorize_capability(
+                self.session.identity,
+                "documents.sync", "file", "write", "once",
+            )
+        )
+
+        self.assertFalse(
+            manager.authorize_capability(
+                self.session.identity,
+                "documents.sync", "file", "read", "once",
+            )
+        )
 
     def test_portal_selection_saves_to_the_host_document(self):
         transport = self.adapter.transport

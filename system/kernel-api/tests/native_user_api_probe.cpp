@@ -228,12 +228,12 @@ int main()
 
     // Request a separate writable working copy.
     auto writableSelection = requestFileCapability(
-        "documents.write", "write");
+        "documents.sync", "write");
 
     if (!writableSelection || !writableSelection->ok ||
         !writableSelection->data["approved"].toBool() ||
         !writableSelection->data["provisioned"].toBool()) {
-        std::cerr << "Writable capability provisioning failed: "
+        std::cerr << "Synchronization capability provisioning failed: "
                   << (writableSelection
                       ? writableSelection->error
                       : "No response")
@@ -341,7 +341,7 @@ int main()
         << "Native resource capability validated.\n";
 
     std::cout
-        << "Native C++ writable working copy validated.\n";
+        << "Native C++ synchronized document capability validated.\n";
 
     std::cout
         << "Native C++ sealed document transport validated.\n";

@@ -63,6 +63,7 @@ class LinuxResourceExecution:
         )
 
         self._active = False
+        self.provisioned_documents = {}
 
     def __enter__(self):
         if self._active:
@@ -99,7 +100,19 @@ class LinuxResourceExecution:
             reconcile(self)
 
         self.session.__enter__()
-        self._active = True
+
+        try:
+            if self.permission_manager is not None:
+                self.provisioned_documents = (
+                    self.permission_manager.provision_persistent_documents(self)
+                )
+
+            self._active = True
+
+        except Exception:
+            self.session.close()
+            self.provisioned_documents.clear()
+            raise
 
         return self
 
@@ -118,6 +131,7 @@ class LinuxResourceExecution:
 
     def __exit__(self, exc_type, exc_value, traceback):
         self._active = False
+        self.provisioned_documents.clear()
 
         return self.session.__exit__(
             exc_type, exc_value, traceback

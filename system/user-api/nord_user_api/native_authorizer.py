@@ -50,7 +50,13 @@ class NativeAuthorizer:
 
 
     def select_file(self, permission):
-        """Receive a structured file selection from the trusted prompt."""
+        return self._select_file(permission)
+
+    def select_persistent_file(self, permission):
+        return self._select_file(permission, persistent=True)
+
+    def _select_file(self, permission, *, persistent=False):
+        """Receive a structured selection from the trusted prompt."""
 
         location = permission.location
 
@@ -85,9 +91,13 @@ class NativeAuthorizer:
         except (TypeError, ValueError):
             return None
 
+        expected = {"version", "approved", "path"}
+        if persistent:
+            expected.add("duration")
+
         if (
             not isinstance(response, dict)
-            or set(response) != {"version", "approved", "path"}
+            or set(response) != expected
             or type(response["version"]) is not int
             or response["version"] != 1
             or response["approved"] is not True
@@ -107,5 +117,11 @@ class NativeAuthorizer:
 
         if not selected_path.is_absolute():
             return None
+
+        if persistent:
+            duration = response.get("duration")
+            if duration not in ("once", "persistent"):
+                return None
+            return selected_path, duration
 
         return selected_path

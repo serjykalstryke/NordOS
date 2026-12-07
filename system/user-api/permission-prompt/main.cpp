@@ -67,6 +67,16 @@ int main(int argc, char** argv)
         capability &&
         filename.find("; write;") != std::string::npos;
 
+    const bool synchronizedCapability =
+        writableCapability && directory == "documents.sync";
+
+    const bool persistentCapability =
+        synchronizedCapability &&
+        filename == "file; write; persistent";
+
+    const bool importCapability =
+        capability && directory == "documents.import";
+
     if (!exporting && !sharing && !capability &&
         operation != "documents.folders")
         return 2;
@@ -82,6 +92,7 @@ int main(int argc, char** argv)
     window.setSkipTaskbar(true);
 
     bool allowed = false;
+    bool persistentApproved = false;
     std::string selectedPath;
     int decision = 1;
 
@@ -121,11 +132,19 @@ int main(int argc, char** argv)
         explanation->setText("The application wants to list folders "
                              "in your personal files.");
     } else if (writableCapability) {
-        heading->setText("Allow document editing?");
-        explanation->setText(
-            "The application wants to edit a temporary working copy "
-            "of a file you select."
-        );
+        if (synchronizedCapability) {
+            heading->setText("Allow document synchronization?");
+            explanation->setText(
+                "The application wants to edit a temporary working copy "
+                "and synchronize saved changes to the original document."
+            );
+        } else {
+            heading->setText("Allow document editing?");
+            explanation->setText(
+                "The application wants to edit a temporary working copy "
+                "of a file you select."
+            );
+        }
     } else if (capability) {
         heading->setText("Allow file access?");
         explanation->setText(
@@ -157,12 +176,18 @@ int main(int argc, char** argv)
         sharing
             ? "Share once is read-only until the application closes. "
               "Connections persist until revoked."
-            : writableCapability
-                ? "The application can edit a temporary working copy. "
-                  "Your original file will not be changed."
-                : capability
-                    ? "Read-only access ends when the application closes."
-                    : "This permission applies only to this request."
+            : synchronizedCapability
+                ? "Saved changes are synchronized to the original document. "
+                  "Remaining changes in the working copy are saved when the application closes."
+                : importCapability
+                    ? "The application gets a separate session copy. "
+                      "Access to the original ends when copying finishes."
+                    : writableCapability
+                        ? "The application can edit a temporary working copy. "
+                          "An explicit Save can update the original document."
+                        : capability
+                            ? "Read-only access ends when the application closes."
+                            : "This permission applies only to this request."
     );
 
     note->setWrap(true);
@@ -177,9 +202,13 @@ int main(int argc, char** argv)
     );
 
     auto* allow = actions->addChild<ui::DialogButton>(
-        writableCapability
-            ? "Allow editing once"
-            : (sharing ? "Share once" : "Allow once"),
+        synchronizedCapability
+            ? "Allow synchronization once"
+            : (importCapability
+                ? "Import copy"
+                : (writableCapability
+                    ? "Allow editing once"
+                    : (sharing ? "Share once" : "Allow once"))),
         true
     );
 
@@ -192,6 +221,26 @@ int main(int argc, char** argv)
         decision = 0;
         app.quit(0);
     };
+
+    if (persistentCapability) {
+        auto* persistent = content->addChild<ui::DialogButton>(
+            "Allow future synchronization"
+        );
+
+        persistent->onClicked = [&] {
+            persistentApproved = true;
+            allowed = true;
+            decision = 0;
+            app.quit(0);
+        };
+
+        note->setText(
+            "Allow once to edit a temporary copy during this session, "
+            "or allow future synchronization to make the document "
+            "available whenever this application opens. "
+            "The application never receives the original file."
+        );
+    }
 
     if (sharing) {
         auto addConnectionChoice = [&](const std::string& label, int code) {
@@ -233,7 +282,8 @@ int main(int argc, char** argv)
     ui::FileChooser chooser;
     if (capability) {
         chooser.setMode(ui::FileChooser::Mode::OpenFile);
-        chooser.setTitle("Choose a file for " + application + " to read");
+        const std::string action = importCapability ? "import" : (writableCapability ? "edit" : "read");
+        chooser.setTitle("Choose a file for " + application + " to " + action);
         chooser.onAccepted = [&](const auto& paths, const auto&) {
             if (paths.size() != 1) {
                 app.quit(1);
@@ -248,7 +298,13 @@ int main(int argc, char** argv)
             }
 
             selectedPath = paths.front();
-            heading->setText("Allow this app to read “" + file.filename().string() + "” once?");
+            const std::string name = "“" + file.filename().string() + "”";
+            if (importCapability)
+                heading->setText("Import a copy of " + name + "?");
+            else if (synchronizedCapability)
+                heading->setText("Allow changes to " + name + " to be saved back?");
+            else
+                heading->setText("Allow this app to " + action + " " + name + " once?");
             explanation->setText("Selected file: " + selectedPath);
             showPermission();
         };
@@ -266,8 +322,15 @@ int main(int argc, char** argv)
 
         std::cout
             << "{\"version\":1,\"approved\":true,\"path\":"
-            << jsonQuote(selectedPath)
-            << "}\n";
+            << jsonQuote(selectedPath);
+
+        if (persistentCapability)
+            std::cout << ",\"duration\":"
+                      << jsonQuote(
+                          persistentApproved ? "persistent" : "once"
+                      );
+
+        std::cout << "}\n";
 
         std::cout.flush();
         return 0;
