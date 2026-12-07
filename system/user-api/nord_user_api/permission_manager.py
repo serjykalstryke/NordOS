@@ -44,7 +44,7 @@ class PermissionManager:
         """Authorize an existing User API permission request."""
         return self._authorizer(permission) is True
 
-    def authorize_file_share(self, identity, path):
+    def authorize_file_share(self, identity, path, *, directory=False):
         """Request authorization for a selected User Space file."""
 
         path = Path(path)
@@ -54,7 +54,10 @@ class PermissionManager:
             operation="resources.share",
             location=str(path.parent),
             folder="",
-            filename=path.name,
+            filename=(
+                path.name + "/ (folder and contents)"
+                if directory else path.name
+            ),
         )
 
         authorize = getattr(
@@ -282,6 +285,11 @@ class PermissionManager:
             if target.parent.parent != VirtualUserSpace.SESSION:
                 continue
 
+            if execution.session.document_permission_id(
+                target.parent.name
+            ) != permission["id"]:
+                continue
+
             seen.add(original)
 
             result.append({
@@ -292,7 +300,7 @@ class PermissionManager:
 
         return result
 
-    def provision_persistent_documents(self, execution):
+    def _provision_individual_documents(self, execution):
         """Materialize authorized documents for a new application session."""
 
         identity = execution.identity
@@ -327,11 +335,36 @@ class PermissionManager:
                         self._home, path, descriptor, parent_fd
                     )
 
+                    projection_options = {}
+
+                    if getattr(execution, "project_home_documents", False):
+                        home = self._home.resolve(strict=True)
+
+                        if path.is_relative_to(home):
+                            relative = path.relative_to(home)
+
+                            if (
+                                len(relative.parts) >= 2
+                                and relative.parts[0] in
+                                    VirtualUserSpace.PERSONAL_DIRECTORIES
+                            ):
+                                projection_options["projection_parent"] = (
+                                    relative.parent
+                                )
+
                     resource = execution.session.create_working_copy(
                         descriptor,
                         path.name,
                         target=target,
                         sync_on_close=True,
+                        **projection_options,
+                    )
+
+                    self.bind_document_permission(
+                        execution,
+                        resource.document_id,
+                        permission["id"],
+                        path,
                     )
 
                     provisioned[path] = virtual_space.session_file(
@@ -342,6 +375,18 @@ class PermissionManager:
             except FileNotFoundError:
                 # A deleted document is no longer available.
                 continue
+
+        return provisioned
+
+    def provision_persistent_documents(self, execution):
+        provisioned = self._provision_individual_documents(
+            execution
+        )
+
+        if getattr(execution, "project_home_documents", False):
+            return self._provision_directory_documents(
+                execution, provisioned
+            )
 
         return provisioned
 
@@ -414,6 +459,308 @@ class PermissionManager:
             return self._authorizer(permission) is True
         except Exception:
             return False
+
+    def revoked_document_permission_ids(self, execution):
+        """Report revoked document permissions for this application."""
+
+        permissions = self._registry().list_permissions(
+            execution.identity.application,
+            include_revoked=True,
+        )
+
+        return [
+            str(permission["id"])
+            for permission in permissions
+            if permission["capability"] == "documents.sync"
+            and permission["resource_kind"] == "file"
+            and permission["connection_id"] is None
+            and permission["state"] == "revoked"
+        ]
+
+    def grant_directory_permission(self, application, path):
+        """Record authorization from trusted system management."""
+
+        from .directory_permissions import selected_directory
+
+        path = Path(path)
+
+        with selected_directory(self._home, path):
+            pass
+
+        registry = self._registry()
+
+        previous = registry.find(
+            application,
+            "directories.sync",
+            "directory",
+            str(path),
+            "write",
+        )
+
+        if previous is not None and previous["connection_id"] is None:
+            return previous["id"]
+
+        return registry.grant(
+            application,
+            "directories.sync",
+            "directory",
+            str(path),
+            "write",
+        )
+
+    def revoke_directory_permission(self, application, identifier):
+        registry = self._registry()
+
+        for record in registry.list_permissions(application):
+            if (
+                record["id"] == identifier
+                and record["capability"] == "directories.sync"
+                and record["resource_kind"] == "directory"
+                and record["connection_id"] is None
+            ):
+                return registry.revoke(identifier)
+
+        return False
+
+    def _directory_permissions(self, application):
+        return [
+            record
+            for record in self._registry().list_permissions(application)
+            if (
+                record["capability"] == "directories.sync"
+                and record["resource_kind"] == "directory"
+                and record["access"] in ("write", "read_write")
+                and record["lifetime"] == "persistent"
+                and record["state"] == "active"
+                and record["connection_id"] is None
+            )
+        ]
+
+    def _provision_directory_documents(self, execution, provisioned):
+        """Materialize existing files under persistent directory grants."""
+
+        from .directory_permissions import directory_files
+
+        identity = execution.identity
+        registry = self._registry()
+        home = self._home.resolve(strict=True)
+
+        execution.directory_documents = {}
+
+        for permission in self._directory_permissions(
+            identity.application
+        ):
+            root = Path(permission["resource_scope"])
+            identifier = permission["id"]
+
+            for path in directory_files(home, root):
+                if path in provisioned:
+                    # Existing independent file permissions take precedence.
+                    continue
+
+                with registry.directory_write_authorization(
+                    identifier,
+                    identity.application,
+                    root,
+                    path,
+                ) as authorized:
+                    if not authorized:
+                        break
+
+                    with selected_file(path, home) as (
+                        descriptor, parent_fd
+                    ):
+                        target = DocumentTarget.capture(
+                            home,
+                            path,
+                            descriptor,
+                            parent_fd,
+                        )
+
+                        resource = execution.session.create_working_copy(
+                            descriptor,
+                            path.name,
+                            target=target,
+                            sync_on_close=True,
+                            projection_parent=path.relative_to(home).parent,
+                        )
+
+                    document_id = resource.document_id
+
+                    execution.session.bind_document_permission(
+                        document_id,
+                        identifier,
+                        lambda identifier=identifier,
+                               root=root,
+                               path=path:
+                            registry.directory_write_authorization(
+                                identifier,
+                                identity.application,
+                                root,
+                                path,
+                            ),
+                    )
+
+                    virtual_path = VirtualUserSpace(
+                        identity
+                    ).session_file(
+                        document_id,
+                        path.name,
+                    )
+
+                    provisioned[path] = virtual_path
+
+                    execution.directory_documents[path] = (
+                        identifier,
+                        virtual_path,
+                    )
+
+        return provisioned
+
+    def grant_document_permission(self, application, path):
+        """Authorize a document through trusted system management."""
+
+        if (
+            not isinstance(application, str)
+            or not application.strip()
+            or len(application) > 200
+        ):
+            raise ResourcePermissionError(
+                "Invalid application identity."
+            )
+
+        path = Path(path)
+
+        if not path.is_absolute() or ".." in path.parts:
+            raise ResourcePermissionError(
+                "An absolute User Space document path is required."
+            )
+
+        # Validate the resource using the same protections
+        # as the existing document synchronization workflow.
+        with selected_file(path, self._home) as (descriptor, parent_fd):
+            DocumentTarget.capture(
+                self._home, path, descriptor, parent_fd
+            )
+
+        registry = self._registry()
+
+        previous = registry.find(
+            application,
+            "documents.sync",
+            "file",
+            str(path),
+            "write",
+        )
+
+        if previous is not None and previous["connection_id"] is None:
+            return previous["id"]
+
+        return registry.grant(
+            application,
+            "documents.sync",
+            "file",
+            str(path),
+            "write",
+        )
+
+    def virtual_home_projection(self, execution):
+        """Return runtime-relative names for authorized working copies."""
+
+        catalog = self.persistent_document_catalog(execution)
+
+        authorized = {
+            item["path"]
+            for item in catalog
+        }
+
+        documents = getattr(execution, "provisioned_documents", {})
+
+        copies = {
+            original: target
+            for original, target in documents.items()
+            if str(target) in authorized
+        }
+
+        active_directory_ids = {
+            record["id"]
+            for record in self._directory_permissions(
+                execution.identity.application
+            )
+        }
+
+        for original, item in getattr(
+            execution, "directory_documents", {}
+        ).items():
+            identifier, target = item
+
+            if (
+                identifier in active_directory_ids
+                and execution.session.document_permission_id(
+                    Path(target).parent.name
+                ) == identifier
+            ):
+                copies[original] = target
+
+        return VirtualUserSpace(
+            execution.identity
+        ).home_projection(self._home, copies)
+
+    def revoke_document_permission(self, application, identifier):
+        """Trusted host-side document permission revocation."""
+
+        if (
+            not isinstance(application, str)
+            or not application.strip()
+            or type(identifier) is not int
+            or identifier <= 0
+        ):
+            return False
+
+        registry = self._registry()
+
+        for permission in registry.list_permissions(application):
+            if (
+                permission["id"] == identifier
+                and permission["capability"] == "documents.sync"
+                and permission["resource_kind"] == "file"
+                and permission["connection_id"] is None
+                and permission["state"] == "active"
+            ):
+                return registry.revoke(identifier)
+
+        return False
+
+    def bind_document_permission(
+        self, execution, document_id, identifier, path
+    ):
+        registry = self._registry()
+        application = execution.identity.application
+        resource_scope = str(path)
+
+        execution.session.bind_document_permission(
+            document_id,
+            identifier,
+            lambda: registry.document_write_authorization(
+                identifier,
+                application,
+                resource_scope,
+            ),
+        )
+
+    def reconcile_document_revocations(self, execution):
+        if execution is None:
+            return []
+
+        removed = execution.session.reconcile_revoked_documents()
+
+        documents = getattr(execution, "provisioned_documents", {})
+
+        for original, virtual_path in tuple(documents.items()):
+            if Path(virtual_path).parent.name in removed:
+                del documents[original]
+
+        return removed
 
     def provision_capability(
         self, execution, capability, resource_kind, access, duration
@@ -542,6 +889,9 @@ class PermissionManager:
                     access,
                 )
 
+                if capability == "documents.sync":
+                    self.reconcile_document_revocations(execution)
+
                 documents = getattr(
                     execution, "provisioned_documents", None
                 )
@@ -582,13 +932,22 @@ class PermissionManager:
                         )
 
                         if previous is None or previous["connection_id"] is not None:
-                            registry.grant(
+                            identifier = registry.grant(
                                 identity.application,
                                 "documents.sync",
                                 "file",
                                 str(path),
                                 "write",
                             )
+                        else:
+                            identifier = previous["id"]
+
+                        self.bind_document_permission(
+                            execution,
+                            Path(target).parent.name,
+                            identifier,
+                            path,
+                        )
 
                     except Exception as error:
                         if existing is None:
@@ -616,6 +975,36 @@ class PermissionManager:
             ResourcePermissionError,
         ):
             return None
+
+    def grant_directory_drop(
+        self, execution, path, descriptor, authorization
+    ):
+        """Provision a temporary read-only directory snapshot."""
+
+        identity = execution.identity
+        path = Path(path)
+
+        if not isinstance(authorization, FileShareAuthorization):
+            return None
+
+        if (
+            authorization.application != identity.application
+            or authorization.session != identity.session
+            or authorization.path != path
+            or authorization.decision != 0
+            or authorization.access != "read"
+        ):
+            return None
+
+        resource = execution.session.create_directory_snapshot(
+            descriptor,
+            path.name,
+        )
+
+        return VirtualUserSpace(identity).session_file(
+            resource.document_id,
+            path.name,
+        )
 
     def grant_file_share(
         self, execution, home, path,
@@ -646,8 +1035,10 @@ class PermissionManager:
 
         if decision == 0:
             if authorization.access == "read":
-                resource = execution.session.share_authorized_file(
-                    descriptor
+                resource = execution.session.create_working_copy(
+                    descriptor,
+                    path.name,
+                    read_only=True,
                 )
             else:
                 target = DocumentTarget.capture(home, path, descriptor, parent_fd)
@@ -668,82 +1059,6 @@ class PermissionManager:
                 path.name,
             )
 
-        if authorization.access == "write":
-            return None
-
-        if decision not in (3, 4, 5, 6):
-            return None
-
-        folder = decision in (5, 6)
-        writable = decision in (4, 6)
-
-        if (
-            folder
-            and path.parent == Path(home).resolve(strict=True)
-        ):
-            raise ResourcePermissionError(
-                "Connecting the entire home is not allowed."
-            )
-
-        grant = ResourceGrant(
-            identity.application,
-            ResourceKind.DIRECTORY if folder else ResourceKind.FILE,
-            AccessMode.READ_WRITE if writable else AccessMode.READ,
-            GrantLifetime.PERSISTENT,
-        )
-
-        label = path.parent.name if folder else path.name
-
-        identifier = execution.registry.connect(
-            parent_fd if folder else descriptor,
-            grant,
-            label,
-            execution.adapter,
-        )
-
-        record = next(
-            row
-            for row in execution.registry.list_connections(
-                grant.application
-            )
-            if row["id"] == identifier
-        )
-
-        resource_scope = str(
-            (path.parent if folder else path).absolute()
-        )
-
-        try:
-            self._registry().grant(
-                identity.application,
-                "resources.share",
-                grant.kind.value,
-                resource_scope,
-                grant.access.value.replace("-", "_"),
-                connection_id=identifier,
-            )
-        except Exception as error:
-            try:
-                execution.registry.revoke(
-                    identifier,
-                    execution.adapter,
-                )
-            except Exception as cleanup_error:
-                raise ResourcePermissionError(
-                    "Permission recording failed and resource rollback failed."
-                ) from cleanup_error
-
-            raise ResourcePermissionError(
-                "Could not record persistent resource permission."
-            ) from error
-
-        target = (
-            VirtualUserSpace(identity).CONNECTIONS
-            / record["document_id"]
-            / label
-        )
-
-        if folder:
-            target /= path.name
-
-        return target
+        # Persistent direct-file connections are incompatible with
+        # mandatory Virtual User Space isolation.
+        return None

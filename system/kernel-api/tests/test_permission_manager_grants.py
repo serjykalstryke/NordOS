@@ -82,74 +82,72 @@ class PermissionManagerGrantTest(unittest.TestCase):
             decision,
         )
 
-    def test_successful_connection_records_permission(self):
-        descriptor = os.open(self.path, os.O_RDONLY)
-        parent_fd = os.open(self.home, os.O_RDONLY | os.O_DIRECTORY)
+    def test_legacy_connection_is_rejected(self):
+        from nord_user_api.permission_manager import FileShareAuthorization
+        from nord_user_api.file_transfer import selected_file
 
-        try:
-            target = self.manager.grant_file_share(
-                self.execution,
-                self.home,
-                self.path,
-                descriptor,
-                parent_fd,
-                self.authorization(3),
-            )
-        finally:
-            os.close(descriptor)
-            os.close(parent_fd)
+        identity = self.execution.identity
 
-        self.assertEqual(
-            target,
-            Path("/nord-test/connections/portal-document/notes.txt"),
-        )
+        for decision in (3, 4, 5, 6):
+            with self.subTest(decision=decision):
+                authorization = FileShareAuthorization(
+                    identity.application,
+                    identity.session,
+                    self.path,
+                    decision,
+                    "read",
+                )
 
-        permission = self.permissions.find(
-            "test.application",
-            "resources.share",
-            "file",
-            str(self.path.absolute()),
+                with selected_file(self.path, self.home) as (
+                    descriptor, parent_fd
+                ):
+                    target = self.manager.grant_file_share(
+                        self.execution,
+                        self.home,
+                        self.path,
+                        descriptor,
+                        parent_fd,
+                        authorization,
+                    )
+
+                self.assertIsNone(target)
+
+    def test_rejected_legacy_connection_never_records_permission(self):
+        from unittest.mock import patch
+        from nord_user_api.permission_manager import FileShareAuthorization
+        from nord_user_api.file_transfer import selected_file
+
+        identity = self.execution.identity
+
+        authorization = FileShareAuthorization(
+            identity.application,
+            identity.session,
+            self.path,
+            3,
             "read",
         )
 
-        self.assertIsNotNone(permission)
-        self.assertEqual(
-            permission["connection_id"],
-            "connection-1",
-        )
-
-    def test_permission_recording_failure_rolls_back_connection(self):
-        failing_registry = Mock()
-        failing_registry.grant.side_effect = RuntimeError(
-            "Database unavailable"
-        )
-
-        manager = PermissionManager(
-            lambda permission: False,
-            failing_registry,
-        )
-
-        descriptor = os.open(self.path, os.O_RDONLY)
-        parent_fd = os.open(self.home, os.O_RDONLY | os.O_DIRECTORY)
-
-        try:
-            with self.assertRaises(ResourcePermissionError):
-                manager.grant_file_share(
+        with patch.object(
+            self.manager,
+            "_registry",
+            side_effect=AssertionError(
+                "Legacy connection attempted registry access."
+            ),
+        ) as registry:
+            with selected_file(self.path, self.home) as (
+                descriptor, parent_fd
+            ):
+                result = self.manager.grant_file_share(
                     self.execution,
                     self.home,
                     self.path,
                     descriptor,
                     parent_fd,
-                    self.authorization(3),
+                    authorization,
                 )
-        finally:
-            os.close(descriptor)
-            os.close(parent_fd)
 
-        self.connections.revoke.assert_called_once_with(
-            "connection-1",
-            self.adapter,
-        )
+            self.assertIsNone(result)
+            registry.assert_not_called()
 
     def test_temporary_share_is_not_persisted(self):
         self.execution.session.share_authorized_file.return_value = (

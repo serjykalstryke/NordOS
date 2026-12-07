@@ -162,7 +162,7 @@ class SessionBroker:
                 return {
                     "version": API_VERSION,
                     "ok": True,
-                    "result": {"documents": documents},
+                    "result": {"documents": documents, "revoked_permission_ids": manager.revoked_document_permission_ids(self._execution)},
                 }
 
             if operation == "documents.session":
@@ -177,7 +177,7 @@ class SessionBroker:
                 return {
                     "version": API_VERSION,
                     "ok": True,
-                    "result": {"documents": documents},
+                    "result": {"documents": documents, "revoked_permission_ids": manager.revoked_document_permission_ids(self._execution)},
                 }
 
             if operation == "documents.commit":
@@ -313,6 +313,17 @@ class SessionBroker:
         channel.settimeout(1.0)
 
         while True:
+            if self._execution is not None:
+                try:
+                    self._user_api.permission_manager.reconcile_document_revocations(
+                        self._execution
+                    )
+                except Exception:
+                    import logging
+                    logging.getLogger(__name__).exception(
+                        "Document revocation cleanup incomplete."
+                    )
+
             try:
                 message, limit = receive_request(channel)
             except socket.timeout:

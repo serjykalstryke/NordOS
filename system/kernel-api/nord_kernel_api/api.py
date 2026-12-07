@@ -221,7 +221,9 @@ class KernelAPI:
         gpu=False,
         services=(),
         outbound=False,
-        resource_identities=None
+        resource_identities=None,
+        virtual_home=None,
+        virtual_home_mounts=None
     ):
         """Execute an application in an isolated runtime.
 
@@ -317,7 +319,11 @@ class KernelAPI:
             arguments,
             **options,
             **({"resource_identities": resource_identities}
-               if resource_identities is not None else {})
+               if resource_identities is not None else {}),
+            **({"virtual_home": virtual_home}
+               if virtual_home is not None else {}),
+            **({"virtual_home_mounts": virtual_home_mounts}
+               if virtual_home_mounts is not None else {})
         )
 
 

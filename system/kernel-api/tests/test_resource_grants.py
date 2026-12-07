@@ -217,6 +217,44 @@ class ResourceGrantTest(unittest.TestCase):
             [(grant.isolation_identity, 0, ["read", "write"])]
         )
 
+    def test_session_directory_snapshot_grant_is_read_only(self):
+        grant = ResourceGrant(
+            "chatgpt",
+            ResourceKind.DIRECTORY,
+            AccessMode.READ,
+            GrantLifetime.SESSION,
+            self.session,
+            directory_snapshot=True,
+        )
+
+        self.assertEqual(grant.kind, ResourceKind.DIRECTORY)
+        self.assertEqual(grant.access, AccessMode.READ)
+        self.assertFalse(grant.working_copy)
+        self.assertTrue(grant.directory_snapshot)
+
+    def test_directory_snapshot_cannot_authorize_writes(self):
+        with self.assertRaises(ResourcePermissionError):
+            ResourceGrant(
+                "chatgpt",
+                ResourceKind.DIRECTORY,
+                AccessMode.READ_WRITE,
+                GrantLifetime.SESSION,
+                self.session,
+                working_copy=True,
+                directory_snapshot=True,
+            )
+
+    def test_directory_snapshot_marker_rejected_for_files(self):
+        with self.assertRaises(ResourcePermissionError):
+            ResourceGrant(
+                "chatgpt",
+                ResourceKind.FILE,
+                AccessMode.READ,
+                GrantLifetime.SESSION,
+                self.session,
+                directory_snapshot=True,
+            )
+
     def test_persistent_directory_export(self):
         grant = self.persistent_grant(
             kind=ResourceKind.DIRECTORY

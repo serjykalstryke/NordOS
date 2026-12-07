@@ -1,10 +1,12 @@
 """Host-side management of temporary execution resource grants."""
 
+import hashlib
 import os
 import stat
 import tempfile
 
 from pathlib import Path
+from contextlib import nullcontext
 from threading import RLock
 
 from .document_writeback import copy_document, file_version
@@ -12,6 +14,7 @@ from .resource_grants import (
     ExecutionIdentity,
     ResourcePermissionError,
 )
+from .resource_grants import AccessMode
 
 
 class ResourceSession:
@@ -37,6 +40,7 @@ class ResourceSession:
         self._working_copies = []
         self._document_targets = {}
         self._working_copy_directory = None
+        self._projected_directories = {}
 
     def share_authorized_file(self, descriptor):
         """Export an already-authorized read-only file."""
@@ -105,7 +109,7 @@ class ResourceSession:
 
         return shared_tmp
 
-    def create_working_copy(self, descriptor, filename=None, *, target=None, sync_on_close=False):
+    def create_working_copy(self, descriptor, filename=None, *, target=None, sync_on_close=False, read_only=False, projection_parent=None):
         """Export a private writable copy of an authorized regular file."""
 
         with self._lock:
@@ -122,7 +126,20 @@ class ResourceSession:
                     "Document synchronization requires an authorized User Space target."
                 )
 
-            grant = self.identity.temporary_working_copy_grant()
+            if type(read_only) is not bool:
+                raise ResourcePermissionError(
+                    "Invalid working-copy access mode."
+                )
+
+            if read_only and (target is not None or sync_on_close):
+                raise ResourcePermissionError(
+                    "Read-only copies cannot authorize writeback."
+                )
+
+            grant = (
+                self.grant if read_only
+                else self.identity.temporary_working_copy_grant()
+            )
             grant.validate_descriptor(descriptor)
 
             if filename is None:
@@ -153,10 +170,45 @@ class ResourceSession:
 
             # Give every working copy a unique private directory while
             # preserving the original document's basename.
-            copy_directory = tempfile.mkdtemp(
-                prefix="document-",
-                dir=self._working_copy_directory.name,
-            )
+            if projection_parent is None:
+                copy_directory = tempfile.mkdtemp(
+                    prefix="document-",
+                    dir=self._working_copy_directory.name,
+                )
+            else:
+                from .virtual_user_space import VirtualUserSpace
+
+                parent = Path(projection_parent)
+
+                if (
+                    not sync_on_close
+                    or read_only
+                    or parent.is_absolute()
+                    or not parent.parts
+                    or ".." in parent.parts
+                    or parent.parts[0] not in
+                        VirtualUserSpace.PERSONAL_DIRECTORIES
+                ):
+                    raise ResourcePermissionError(
+                        "Invalid writable directory projection."
+                    )
+
+                copy_directory = self._projected_directories.get(parent)
+
+                if copy_directory is None:
+                    copy_directory = tempfile.mkdtemp(
+                        prefix="projected-",
+                        dir=self._working_copy_directory.name,
+                    )
+
+                    self._projected_directories[parent] = copy_directory
+
+                if os.path.lexists(
+                    os.path.join(copy_directory, filename)
+                ):
+                    raise ResourcePermissionError(
+                        "Duplicate projected document."
+                    )
             copy_path = os.path.join(copy_directory, filename)
             working_copy = None
 
@@ -175,10 +227,23 @@ class ResourceSession:
                 # operations can still be cleaned up with this session.
                 self._working_copies.append(working_copy)
 
-                resource = self.adapter.export(
-                    working_copy.fileno(),
-                    grant,
-                )
+                if read_only:
+                    read_descriptor = os.open(
+                        copy_path,
+                        os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                    )
+
+                    try:
+                        resource = self.adapter.export(
+                            read_descriptor, grant
+                        )
+                    finally:
+                        os.close(read_descriptor)
+                else:
+                    resource = self.adapter.export(
+                        working_copy.fileno(),
+                        grant,
+                    )
 
                 if resource.grant != grant:
                     raise ResourcePermissionError(
@@ -191,8 +256,9 @@ class ResourceSession:
                         "path": copy_path,
                         "working_copy": working_copy,
                         "sync_on_close": sync_on_close,
-                        "synced_version": file_version(
-                            os.fstat(working_copy.fileno())
+                        "synced_version": self._content_version(
+                            working_copy.fileno(),
+                            os.fstat(working_copy.fileno()),
                         ),
                     }
                 return resource
@@ -215,37 +281,161 @@ class ResourceSession:
                 raise
 
     @staticmethod
-    def _working_copy_version(record):
+    def _content_version(descriptor, expected):
+        """Identify a working-copy version by metadata and content."""
+
+        before = os.fstat(descriptor)
+
+        if file_version(before) != file_version(expected):
+            raise ResourcePermissionError(
+                "Working copy changed before content validation."
+            )
+
+        if not stat.S_ISREG(before.st_mode):
+            raise ResourcePermissionError(
+                "Working copy must be a regular file."
+            )
+
+        digest = hashlib.sha256()
+        offset = 0
+
+        while offset < before.st_size:
+            chunk = os.pread(
+                descriptor,
+                min(1024 * 1024, before.st_size - offset),
+                offset,
+            )
+
+            if not chunk:
+                raise ResourcePermissionError(
+                    "Working copy changed during content validation."
+                )
+
+            digest.update(chunk)
+            offset += len(chunk)
+
+        after = os.fstat(descriptor)
+
+        if file_version(before) != file_version(after):
+            raise ResourcePermissionError(
+                "Working copy changed during content validation."
+            )
+
+        return file_version(after), digest.digest()
+
+    def _working_copy_version(self, record):
+        """Validate the current authorized working-copy inode."""
+
         working_copy = record["working_copy"]
 
         try:
             working_copy.flush()
-            os.fsync(working_copy.fileno())
 
-            descriptor_info = os.fstat(working_copy.fileno())
+            old_info = os.fstat(working_copy.fileno())
+
             path_info = os.stat(
                 record["path"], follow_symlinks=False
             )
+
+            if not stat.S_ISREG(path_info.st_mode):
+                raise ResourcePermissionError(
+                    "Working copy must be a regular file."
+                )
+
+            old_identity = (old_info.st_dev, old_info.st_ino)
+            new_identity = (path_info.st_dev, path_info.st_ino)
+
+            if old_identity != new_identity:
+                if not record["sync_on_close"]:
+                    raise ResourcePermissionError(
+                        "Unexpected working-copy replacement."
+                    )
+
+                descriptor = os.open(
+                    record["path"],
+                    os.O_RDWR
+                    | os.O_NOFOLLOW
+                    | os.O_NONBLOCK
+                    | os.O_CLOEXEC,
+                )
+
+                replacement = None
+
+                try:
+                    info = os.fstat(descriptor)
+
+                    if (
+                        not stat.S_ISREG(info.st_mode)
+                        or info.st_nlink != 1
+                        or info.st_uid != os.geteuid()
+                        or info.st_mode & (
+                            0o111 | stat.S_ISUID | stat.S_ISGID
+                        )
+                        or (info.st_dev, info.st_ino) != new_identity
+                    ):
+                        raise ResourcePermissionError(
+                            "Unsafe working-copy replacement."
+                        )
+
+                    if "security.capability" in os.listxattr(descriptor):
+                        raise ResourcePermissionError(
+                            "Privileged working-copy replacement."
+                        )
+
+                    os.fsync(descriptor)
+
+                    current = os.stat(
+                        record["path"],
+                        follow_symlinks=False,
+                    )
+
+                    if file_version(current) != file_version(info):
+                        raise ResourcePermissionError(
+                            "Working copy changed during replacement."
+                        )
+
+                    replacement = os.fdopen(descriptor, "r+b")
+                    descriptor = -1
+
+                    self._working_copies.remove(working_copy)
+                    self._working_copies.append(replacement)
+
+                    record["working_copy"] = replacement
+                    working_copy.close()
+
+                    return self._content_version(
+                        record["working_copy"].fileno(),
+                        current,
+                    )
+
+                finally:
+                    if descriptor >= 0:
+                        os.close(descriptor)
+
+            os.fsync(working_copy.fileno())
+
+            current = os.stat(
+                record["path"],
+                follow_symlinks=False,
+            )
+
+            if (
+                not stat.S_ISREG(current.st_mode)
+                or (current.st_dev, current.st_ino) != old_identity
+            ):
+                raise ResourcePermissionError(
+                    "Working copy changed during validation."
+                )
+
+            return self._content_version(
+                        record["working_copy"].fileno(),
+                        current,
+                    )
+
         except OSError as error:
             raise ResourcePermissionError(
                 "The session working copy is unavailable."
             ) from error
-
-        if (
-            not stat.S_ISREG(path_info.st_mode)
-            or (
-                path_info.st_dev,
-                path_info.st_ino,
-            ) != (
-                descriptor_info.st_dev,
-                descriptor_info.st_ino,
-            )
-        ):
-            raise ResourcePermissionError(
-                "The session working copy was replaced or removed."
-            )
-
-        return file_version(path_info)
 
     @staticmethod
     def _preserve_recovery_copy(record):
@@ -327,6 +517,77 @@ class ResourceSession:
                 "Could not preserve the conflicting working copy for recovery."
             ) from error
 
+    def bind_document_permission(self, document_id, identifier, guard):
+        with self._lock:
+            if self._closed or document_id not in self._document_targets:
+                raise ResourcePermissionError(
+                    "No writable document in this session."
+                )
+
+            record = self._document_targets[document_id]
+            record["permission_id"] = identifier
+            record["permission_guard"] = guard
+
+    def document_permission_id(self, document_id):
+        with self._lock:
+            record = self._document_targets.get(document_id, {})
+            return record.get("permission_id")
+
+    @staticmethod
+    def _document_authorization(record):
+        guard = record.get("permission_guard")
+        return guard() if guard is not None else nullcontext(True)
+
+    def _commit_authorized(self, record, *, closing=False):
+        with self._document_authorization(record) as authorized:
+            if not authorized:
+                if closing:
+                    return False
+
+                raise ResourcePermissionError(
+                    "Document permission has been revoked."
+                )
+
+            version = self._working_copy_version(record)
+            record["target"].commit(record["path"])
+            record["synced_version"] = version
+            return True
+
+    def reconcile_revoked_documents(self):
+        """Withdraw revoked copies without modifying originals."""
+
+        removed = []
+
+        with self._lock:
+            if self._closed:
+                return removed
+
+            for document_id, record in tuple(
+                self._document_targets.items()
+            ):
+                if record.get("permission_guard") is None:
+                    continue
+
+                with self._document_authorization(record) as authorized:
+                    if authorized:
+                        continue
+
+                if document_id in self.adapter.list_connections(self.grant):
+                    self.adapter.revoke_connection(
+                        self.grant, document_id
+                    )
+
+                if (
+                    self._working_copy_version(record)
+                    != record["synced_version"]
+                ):
+                    self._preserve_recovery_copy(record)
+
+                self.discard_document(document_id)
+                removed.append(document_id)
+
+        return removed
+
     def discard_document(self, document_id):
         """Revoke an uncommitted working copy without writeback."""
         with self._lock:
@@ -336,7 +597,8 @@ class ResourceSession:
                 )
 
             record = self._document_targets[document_id]
-            self.adapter.revoke_connection(self.grant, document_id)
+            if document_id in self.adapter.list_connections(self.grant):
+                self.adapter.revoke_connection(self.grant, document_id)
 
             del self._document_targets[document_id]
 
@@ -346,7 +608,173 @@ class ResourceSession:
 
             path = Path(record["path"])
             path.unlink(missing_ok=True)
-            path.parent.rmdir()
+            if str(path.parent) not in self._projected_directories.values():
+                path.parent.rmdir()
+
+    def virtual_home_mounts(self, projection):
+        """Return session-owned directories, never original directories."""
+
+        with self._lock:
+            if self._closed:
+                raise ResourcePermissionError("Resource session ended.")
+
+            mounts = {}
+
+            for relative, target in projection.items():
+                relative = Path(relative)
+                identifier = Path(target).parent.name
+
+                record = self._document_targets.get(identifier)
+
+                if record is None:
+                    raise ResourcePermissionError(
+                        "Unknown projected document."
+                    )
+
+                directory = self._projected_directories.get(
+                    relative.parent
+                )
+
+                if directory is None:
+                    continue
+
+                directory = Path(directory)
+
+                if Path(record["path"]) != directory / relative.name:
+                    raise ResourcePermissionError(
+                        "Invalid projected document backing path."
+                    )
+
+                mounts[relative.parent] = directory
+
+            return mounts
+
+    def create_directory_snapshot(self, descriptor, filename):
+        """Export a broker-owned directory copy for this execution."""
+
+        import shutil
+
+        from dataclasses import replace
+        from .directory_drop import copy_directory_snapshot
+        from .resource_grants import ResourceKind
+        from .virtual_user_space import VirtualUserSpace
+
+        with self._lock:
+            if self._closed:
+                raise ResourcePermissionError(
+                    "Resource session has ended."
+                )
+
+            filename = VirtualUserSpace._component(filename)
+
+            grant = replace(
+                self.grant,
+                kind=ResourceKind.DIRECTORY,
+                access=AccessMode.READ,
+                working_copy=False,
+                directory_snapshot=True,
+            )
+
+            if grant.isolation_identity != self.grant.isolation_identity:
+                raise ResourcePermissionError(
+                    "Directory grant does not match execution."
+                )
+
+            grant.validate_descriptor(descriptor)
+
+            if self._working_copy_directory is None:
+                self._working_copy_directory = (
+                    tempfile.TemporaryDirectory(
+                        prefix="nord-working-copy-",
+                        dir=self._portal_visible_temp_directory(),
+                    )
+                )
+
+            container = Path(tempfile.mkdtemp(
+                prefix="directory-drop-",
+                dir=self._working_copy_directory.name,
+            ))
+
+            destination = container / filename
+
+            try:
+                copy_directory_snapshot(
+                    descriptor,
+                    destination,
+                )
+
+                copied = os.open(
+                    destination,
+                    os.O_RDONLY | os.O_DIRECTORY
+                    | os.O_NOFOLLOW | os.O_CLOEXEC,
+                )
+
+                try:
+                    return self.adapter.export(copied, grant)
+                finally:
+                    os.close(copied)
+
+            except Exception:
+                shutil.rmtree(container)
+                raise
+
+    def withdraw_unpublished_drop(self, identifier):
+        """Revoke an unpublished temporary drop resource."""
+
+        with self._lock:
+            if self._closed:
+                return
+
+            if identifier in self._document_targets:
+                raise ResourcePermissionError(
+                    "Cannot withdraw a synchronized document as a drop."
+                )
+
+            if identifier in self.adapter.list_connections(self.grant):
+                self.adapter.revoke_connection(
+                    self.grant, identifier
+                )
+
+    def writeback_watch_paths(self, document_ids):
+        """Return private backing paths to the trusted runtime."""
+
+        with self._lock:
+            if self._closed:
+                raise ResourcePermissionError("Resource session ended.")
+
+            paths = {}
+
+            for identifier in document_ids:
+                record = self._document_targets.get(identifier)
+
+                if record is None or not record["sync_on_close"]:
+                    raise ResourcePermissionError(
+                        "Invalid automatic writeback document."
+                    )
+
+                paths[identifier] = Path(record["path"])
+
+            return paths
+
+    def commit_changed_document(self, document_id):
+        """Synchronize a modified copy without an application API request."""
+
+        with self._lock:
+            if self._closed:
+                return False
+
+            record = self._document_targets.get(document_id)
+
+            if record is None or not record["sync_on_close"]:
+                return False
+
+            version = self._working_copy_version(record)
+
+            if version == record["synced_version"]:
+                return False
+
+            self._commit_authorized(record)
+            return True
 
     def commit_document(self, document_id):
         """Save a working copy belonging to this execution."""
@@ -355,8 +783,7 @@ class ResourceSession:
                 raise ResourcePermissionError("No writable document in this session.")
 
             record = self._document_targets[document_id]
-            record["target"].commit(record["path"])
-            record["synced_version"] = self._working_copy_version(record)
+            self._commit_authorized(record)
 
     def view(self):
         """Return the host-side session-specific portal view."""
@@ -410,10 +837,8 @@ class ResourceSession:
                     if current_version == record["synced_version"]:
                         continue
 
-                    record["target"].commit(record["path"])
-                    record["synced_version"] = (
-                        self._working_copy_version(record)
-                    )
+                    if not self._commit_authorized(record, closing=True):
+                        self._preserve_recovery_copy(record)
 
                 except (OSError, ResourcePermissionError) as error:
                     try:

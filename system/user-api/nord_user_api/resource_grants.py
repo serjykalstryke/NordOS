@@ -42,6 +42,7 @@ class ResourceGrant:
     lifetime: GrantLifetime
     session: uuid.UUID | None = None
     working_copy: bool = False
+    directory_snapshot: bool = False
 
     def __post_init__(self):
         if not valid_identifier(self.application):
@@ -54,6 +55,7 @@ class ResourceGrant:
             and isinstance(self.access, AccessMode)
             and isinstance(self.lifetime, GrantLifetime)
             and isinstance(self.working_copy, bool)
+            and isinstance(self.directory_snapshot, bool)
         ):
             raise ResourcePermissionError(
                 "Invalid resource permission."
@@ -65,22 +67,34 @@ class ResourceGrant:
                     "Authenticated execution session required."
                 )
 
-            if self.kind != ResourceKind.FILE:
+            if self.kind == ResourceKind.DIRECTORY:
+                if (
+                    not self.directory_snapshot
+                    or self.access != AccessMode.READ
+                    or self.working_copy
+                ):
+                    raise ResourcePermissionError(
+                        "Temporary directory grants require "
+                        "a read-only isolated snapshot."
+                    )
+
+            elif self.directory_snapshot:
                 raise ResourcePermissionError(
-                    "Temporary sharing permits individual files."
+                    "Directory snapshot grants must reference directories."
                 )
 
-            if self.access == AccessMode.READ_WRITE:
+            elif self.access == AccessMode.READ_WRITE:
                 if not self.working_copy:
                     raise ResourcePermissionError(
                         "Temporary write access requires a working copy."
                     )
+
             elif self.working_copy:
                 raise ResourcePermissionError(
                     "Working copies require read/write access."
                 )
 
-        elif self.session is not None or self.working_copy:
+        elif (self.session is not None or self.working_copy or self.directory_snapshot):
             raise ResourcePermissionError(
                 "Working copies must be session-bound."
             )

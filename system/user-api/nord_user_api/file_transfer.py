@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from urllib.parse import unquote_to_bytes, urlsplit
 
@@ -63,6 +63,33 @@ def parse_file_uri(payload):
         )
 
     return path
+
+
+def parse_file_uris(payload):
+    """Validate a bounded collection of local resource URIs."""
+
+    lines = [
+        line.strip()
+        for line in payload.decode("utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+
+    if not 1 <= len(lines) <= 16:
+        raise ResourcePermissionError(
+            "Select between one and sixteen files."
+        )
+
+    paths = [
+        parse_file_uri(line.encode("utf-8"))
+        for line in lines
+    ]
+
+    if len(set(paths)) != len(paths):
+        raise ResourcePermissionError(
+            "Duplicate file selection."
+        )
+
+    return paths
 
 
 @contextmanager
@@ -145,6 +172,69 @@ def open_relative_file(root, relative):
         os.close(directory)
 
 
+@contextmanager
+def selected_drop_resource(path, home):
+    """Open a personal resource without traversing symbolic links."""
+
+    home = Path(home).resolve(strict=True)
+    path = Path(path)
+
+    if (
+        not path.is_absolute()
+        or not path.is_relative_to(home)
+        or path == home
+        or ".." in path.parts
+    ):
+        raise ResourcePermissionError(
+            "Invalid User Space drop location."
+        )
+
+    relative = path.relative_to(home)
+
+    if any(part.startswith(".") for part in relative.parts):
+        raise ResourcePermissionError(
+            "Private application storage is not shareable."
+        )
+
+    flags = (
+        os.O_RDONLY | os.O_DIRECTORY
+        | os.O_NOFOLLOW | os.O_CLOEXEC
+    )
+
+    parent = os.open(home, flags)
+
+    try:
+        for component in relative.parts[:-1]:
+            child = os.open(component, flags, dir_fd=parent)
+            os.close(parent)
+            parent = child
+
+        descriptor = os.open(
+            relative.name,
+            os.O_RDONLY | os.O_NOFOLLOW
+            | os.O_CLOEXEC | os.O_NONBLOCK,
+            dir_fd=parent,
+        )
+
+        try:
+            mode = os.fstat(descriptor).st_mode
+
+            if not (
+                stat.S_ISREG(mode) or stat.S_ISDIR(mode)
+            ):
+                raise ResourcePermissionError(
+                    "Only files and directories may be dropped."
+                )
+
+            yield descriptor, parent
+
+        finally:
+            os.close(descriptor)
+
+    finally:
+        os.close(parent)
+
+
 class FileTransferWorker:
 
     def __init__(self, execution, connection, home):
@@ -221,44 +311,84 @@ class FileTransferWorker:
         )
 
     def prepare(self, token, descriptor):
-        if token in self.transfers or len(self.transfers) >= 512:
+        if (
+            not re.fullmatch(r"[0-9]{1,20}", token)
+            or token in self.transfers
+            or len(self.transfers) >= 512
+        ):
             raise ResourcePermissionError(
                 "Invalid or excessive drop requests."
             )
 
-        path = parse_file_uri(self.read_payload(descriptor))
+        paths = parse_file_uris(self.read_payload(descriptor))
+        normalized = []
 
-        if not path.is_relative_to(self.home):
-            alias = Path("/home") / self.home.name
+        for path in paths:
+            if not path.is_relative_to(self.home):
+                alias = Path("/home") / self.home.name
 
-            if alias.resolve(strict=True) != self.home:
-                raise ResourcePermissionError("Invalid home alias.")
+                if alias.resolve(strict=True) != self.home:
+                    raise ResourcePermissionError("Invalid home alias.")
 
-            path = self.home / path.relative_to(alias)
+                path = self.home / path.relative_to(alias)
 
-        selection = selected_file(path, self.home)
-        selected = selection.__enter__()
+            normalized.append(path)
 
+        if len(set(normalized)) != len(normalized):
+            raise ResourcePermissionError(
+                "Duplicate resource selection."
+            )
+
+        selection = ExitStack()
         directory = self.drop_directory / token
+        created = False
 
         try:
             directory.mkdir(mode=0o700)
+            created = True
+            items = []
 
-            placeholder = directory / path.name
+            for index, path in enumerate(normalized):
+                selected = selection.enter_context(
+                    selected_drop_resource(path, self.home)
+                )
 
-            placeholder.touch(mode=0o400, exist_ok=False)
+                parent = directory
+
+                if len(normalized) > 1:
+                    parent = directory / str(index)
+                    parent.mkdir(mode=0o700)
+
+                placeholder = parent / path.name
+                placeholder.touch(mode=0o400, exist_ok=False)
+
+                items.append({
+                    "path": path,
+                    "selected": selected,
+                    "directory": stat.S_ISDIR(
+                        os.fstat(selected[0]).st_mode
+                    ),
+                    "placeholder": placeholder,
+                })
 
             self.transfers[token] = {
-                "path": path,
+                "items": items,
+                "directory": directory,
                 "selection": selection,
-                "selected": selected,
-                "placeholder": placeholder,
                 "committed": False,
+
+                # Preserve the single-resource transfer contract.
+                "path": items[0]["path"],
+                "selected": items[0]["selected"],
+                "placeholder": items[0]["placeholder"],
             }
 
         except Exception:
-            selection.__exit__(None, None, None)
-            shutil.rmtree(directory, ignore_errors=True)
+            selection.close()
+
+            if created:
+                shutil.rmtree(directory)
+
             raise
 
     def write_payload(self, descriptor, payload):
@@ -285,12 +415,18 @@ class FileTransferWorker:
 
     def deliver_authorized_uri(self, token, descriptor):
         record = self.transfers[token]
-        target = record["placeholder"].readlink()
 
-        self.write_payload(
-            descriptor,
-            (target.as_uri() + "\r\n").encode("ascii")
-        )
+        if not record["committed"]:
+            raise ResourcePermissionError(
+                "Drop has not been authorized."
+            )
+
+        payload = "".join(
+            target.as_uri() + "\r\n"
+            for target in record["targets"]
+        ).encode("ascii")
+
+        self.write_payload(descriptor, payload)
 
     def send_uri(self, token, descriptor):
         record = self.transfers[token]
@@ -321,52 +457,117 @@ class FileTransferWorker:
             return False
 
         poller = select.poll()
-
         poller.register(
             acknowledgement,
-            select.POLLERR | select.POLLHUP
+            select.POLLERR | select.POLLHUP,
         )
 
-        if poller.poll(0):
-            self.cancel(token)
-            return False
+        def cancelled():
+            return self.stopped.is_set() or bool(poller.poll(0))
 
-        authorization = self.authorize(record["path"])
+        targets = []
+        authorizations = []
 
-        if self.stopped.is_set() or poller.poll(0):
-            self.cancel(token)
-            return False
+        try:
+            if cancelled():
+                return False
 
-        if authorization is None:
-            self.cancel(token)
-            return False
+            # Complete authorization before exporting resources.
+            for item in record["items"]:
+                if item["directory"]:
+                    manager = self.execution.permission_manager
 
-        descriptor, parent_fd = record["selected"]
+                    authorization = (
+                        manager.authorize_file_share(
+                            self.execution.identity,
+                            item["path"],
+                            directory=True,
+                        )
+                        if manager is not None else None
+                    )
+                else:
+                    authorization = self.authorize(item["path"])
 
-        target = self.grant(
-            record["path"],
-            descriptor,
-            parent_fd,
-            authorization
-        )
+                if authorization is None or cancelled():
+                    return False
 
-        if target is None:
-            self.cancel(token)
-            return False
+                authorizations.append(authorization)
 
-        placeholder = record["placeholder"]
+            for item, authorization in zip(
+                record["items"], authorizations
+            ):
+                descriptor, parent_fd = item["selected"]
 
-        temporary = placeholder.parent / ".authorized"
+                if item["directory"]:
+                    target = (
+                        self.execution.permission_manager
+                        .grant_directory_drop(
+                            self.execution,
+                            item["path"],
+                            descriptor,
+                            authorization,
+                        )
+                    )
+                else:
+                    target = self.grant(
+                        item["path"],
+                        descriptor,
+                        parent_fd,
+                        authorization,
+                    )
 
-        os.symlink(str(target), temporary)
-        os.replace(temporary, placeholder)
+                if target is None:
+                    return False
 
-        record["committed"] = True
+                target = Path(target)
 
-        record["selection"].__exit__(None, None, None)
-        record["selection"] = None
+                if (
+                    target.parent.parent !=
+                        Path("/run/nord/user-space/Session")
+                    or ".." in target.parts
+                    or target.name != item["path"].name
+                ):
+                    raise ResourcePermissionError(
+                        "Drop target is outside Virtual User Space."
+                    )
 
-        return True
+                targets.append(target)
+
+                if cancelled():
+                    return False
+
+            # Publish only after all copies have been provisioned.
+            for index, (item, target) in enumerate(
+                zip(record["items"], targets)
+            ):
+                placeholder = item["placeholder"]
+
+                temporary = record["directory"] / (
+                    ".authorized-" + str(index)
+                )
+
+                os.symlink(str(target), temporary)
+                os.replace(temporary, placeholder)
+
+            if cancelled():
+                return False
+
+            record["selection"].close()
+            record["selection"] = None
+            record["targets"] = tuple(targets)
+            record["committed"] = True
+
+            return True
+
+        finally:
+            if not record["committed"]:
+                try:
+                    for target in targets:
+                        self.execution.session.withdraw_unpublished_drop(
+                            target.parent.name
+                        )
+                finally:
+                    self.cancel(token)
 
     def commit(self, token, acknowledgement):
         try:
@@ -405,9 +606,10 @@ class FileTransferWorker:
 
         self.transfers.pop(token)
 
-        record["selection"].__exit__(None, None, None)
+        if record["selection"] is not None:
+            record["selection"].close()
 
-        shutil.rmtree(record["placeholder"].parent)
+        shutil.rmtree(record["directory"])
 
 
     def serve(self):

@@ -3,6 +3,7 @@
 import os
 import re
 import sqlite3
+from contextlib import contextmanager
 import stat
 import threading
 import time
@@ -323,6 +324,109 @@ class PermissionRegistry:
                 )).fetchone()
 
                 return dict(row) if row else None
+
+            finally:
+                connection.close()
+
+    @contextmanager
+    def document_write_authorization(
+        self, identifier, application, resource_scope
+    ):
+        """Serialize authorization checks and document writeback."""
+
+        from .resource_grants import ResourcePermissionError
+
+        with self._lock:
+            connection = self._connect()
+
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+
+                record = connection.execute("""
+                    SELECT id FROM permissions
+                    WHERE id = ?
+                      AND application = ?
+                      AND capability = 'documents.sync'
+                      AND resource_kind = 'file'
+                      AND resource_scope = ?
+                      AND access IN ('write', 'read_write')
+                      AND lifetime = 'persistent'
+                      AND state = 'active'
+                      AND connection_id IS NULL
+                """, (
+                    identifier,
+                    application,
+                    resource_scope,
+                )).fetchone()
+
+                yield record is not None
+                connection.commit()
+
+            except sqlite3.Error as error:
+                connection.rollback()
+                raise ResourcePermissionError(
+                    "Document authorization verification failed."
+                ) from error
+
+            except Exception:
+                connection.rollback()
+                raise
+
+            finally:
+                connection.close()
+
+    @contextmanager
+    def directory_write_authorization(
+        self, identifier, application, directory, document
+    ):
+        """Hold the authorization transaction during directory writeback."""
+
+        from pathlib import Path
+
+        directory = Path(directory)
+        document = Path(document)
+
+        if (
+            not directory.is_absolute()
+            or not document.is_absolute()
+            or ".." in directory.parts
+            or ".." in document.parts
+            or document == directory
+            or not document.is_relative_to(directory)
+        ):
+            yield False
+            return
+
+        with self._lock:
+            connection = self._connect()
+
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+
+                record = connection.execute("""
+                    SELECT id FROM permissions
+                    WHERE id = ?
+                      AND application = ?
+                      AND capability = 'directories.sync'
+                      AND resource_kind = 'directory'
+                      AND resource_scope = ?
+                      AND access IN ('write', 'read_write')
+                      AND lifetime = 'persistent'
+                      AND state = 'active'
+                      AND connection_id IS NULL
+                """, (
+                    identifier,
+                    application,
+                    str(directory),
+                )).fetchone()
+
+                yield record is not None
+
+                connection.commit()
+
+            except Exception:
+                connection.rollback()
+                raise
 
             finally:
                 connection.close()

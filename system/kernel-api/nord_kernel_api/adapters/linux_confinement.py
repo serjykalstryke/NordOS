@@ -21,7 +21,9 @@ def execute_confined(
     gpu=False,
     services=(),
     outbound=False,
-    resource_identities=None
+    resource_identities=None,
+    virtual_home=None,
+    virtual_home_mounts=None
 ):
     if os.geteuid() == 0:
         raise KernelAPIError(
@@ -84,7 +86,8 @@ def execute_confined(
 
         "--clearenv",
         "--setenv", "PATH", "/usr/bin:/bin",
-        "--setenv", "HOME", "/data",
+        "--setenv", "HOME",
+        "/home/nord" if virtual_home is not None else "/data",
         "--setenv", "LANG", "C.UTF-8",
         "--setenv", "XDG_DATA_HOME", "/data/share",
         "--setenv", "XDG_CONFIG_HOME", "/data/config",
@@ -142,6 +145,24 @@ def execute_confined(
 
         command[position:position] = resource_arguments(
             resource_identities
+        )
+
+    if virtual_home is not None:
+        from .linux_virtual_home import virtual_home_arguments
+
+        if resource_identities is None:
+            raise KernelAPIError(
+                "Virtual home requires a resource execution identity."
+            )
+
+        position = command.index(
+            "--remount-ro",
+            command.index("--bind")
+        )
+
+        command[position:position] = virtual_home_arguments(
+            virtual_home,
+            virtual_home_mounts,
         )
 
     if request_channel is not None:

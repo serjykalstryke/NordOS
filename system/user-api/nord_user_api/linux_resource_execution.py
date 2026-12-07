@@ -8,6 +8,7 @@ from .connections import ConnectionRegistry
 from .document_portal import DocumentPortalAdapter
 
 from .resource_session import ResourceSession
+from .linux_writeback_monitor import LinuxWritebackMonitor
 
 from .resource_grants import (
     ExecutionIdentity,
@@ -64,6 +65,8 @@ class LinuxResourceExecution:
 
         self._active = False
         self.provisioned_documents = {}
+        self.project_home_documents = True
+        self._writeback_monitor = None
 
     def __enter__(self):
         if self._active:
@@ -99,6 +102,14 @@ class LinuxResourceExecution:
 
             reconcile(self)
 
+        # Never expose a legacy persistent portal connection
+        # to a managed application.
+        if self.adapter.list_connections(self.persistent):
+            raise ResourcePermissionError(
+                "Legacy direct resource connections must be revoked "
+                "before launching this application."
+            )
+
         self.session.__enter__()
 
         try:
@@ -122,7 +133,28 @@ class LinuxResourceExecution:
                 "Resource execution is not active."
             )
 
+        projection = {}
+
+        if self.permission_manager is not None:
+            projection = self.permission_manager.virtual_home_projection(
+                self
+            )
+
+        mounts = self.session.virtual_home_mounts(projection)
+
+        if projection and self._writeback_monitor is None:
+            identifiers = {
+                Path(target).parent.name
+                for target in projection.values()
+            }
+
+            self._writeback_monitor = LinuxWritebackMonitor(
+                self.session, identifiers
+            )
+
         return {
+            "virtual_home": projection,
+            **({"virtual_home_mounts": mounts} if mounts else {}),
             "resource_identities": (
                 self.persistent.isolation_identity,
                 self.session.grant.isolation_identity
@@ -130,6 +162,10 @@ class LinuxResourceExecution:
         }
 
     def __exit__(self, exc_type, exc_value, traceback):
+        if self._writeback_monitor is not None:
+            self._writeback_monitor.close()
+            self._writeback_monitor = None
+
         self._active = False
         self.provisioned_documents.clear()
 

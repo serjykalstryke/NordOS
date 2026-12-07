@@ -266,6 +266,127 @@ class FileTransferWorkerTest(unittest.TestCase):
 
 
 
+class MultipleFileTransferTest(FileTransferWorkerTest):
+
+    def prepare_multiple(self):
+        second = self.home / "second.txt"
+        second.write_text("Second document.")
+
+        read_fd, write_fd = os.pipe()
+
+        try:
+            payload = (
+                self.file.as_uri() + "\r\n"
+                + second.as_uri() + "\r\n"
+            ).encode()
+
+            os.write(write_fd, payload)
+        finally:
+            os.close(write_fd)
+
+        try:
+            self.worker.prepare("1", read_fd)
+        finally:
+            os.close(read_fd)
+
+        return second
+
+    def test_multiple_file_drop(self):
+        self.prepare_multiple()
+
+        second_target = (
+            self.target.parent.parent
+            / "second-session"
+            / "second.txt"
+        )
+
+        self.manager.grant_file_share.side_effect = [
+            self.target,
+            second_target,
+        ]
+
+        read_fd, write_fd = os.pipe()
+
+        try:
+            self.assertTrue(
+                self.worker.authorize_and_publish("1", write_fd)
+            )
+        finally:
+            os.close(read_fd)
+            os.close(write_fd)
+
+        self.assertEqual(
+            self.manager.authorize_file_share.call_count, 2
+        )
+
+        self.assertEqual(
+            self.manager.grant_file_share.call_count, 2
+        )
+
+        read_fd, write_fd = os.pipe()
+
+        try:
+            self.worker.deliver_authorized_uri("1", write_fd)
+
+            self.assertEqual(
+                os.read(read_fd, 4096),
+                (
+                    self.target.as_uri() + "\r\n"
+                    + second_target.as_uri() + "\r\n"
+                ).encode("ascii"),
+            )
+        finally:
+            os.close(read_fd)
+            os.close(write_fd)
+
+    def test_denied_file_cancels_entire_drop(self):
+        self.prepare_multiple()
+
+        self.manager.authorize_file_share.side_effect = [
+            object(),
+            None,
+        ]
+
+        read_fd, write_fd = os.pipe()
+
+        try:
+            self.assertFalse(
+                self.worker.authorize_and_publish("1", write_fd)
+            )
+        finally:
+            os.close(read_fd)
+            os.close(write_fd)
+
+        self.manager.grant_file_share.assert_not_called()
+        self.assertNotIn("1", self.worker.transfers)
+
+    def test_failed_provisioning_withdraws_first_copy(self):
+        self.prepare_multiple()
+
+        self.execution.session = Mock()
+
+        self.manager.grant_file_share.side_effect = [
+            self.target,
+            None,
+        ]
+
+        read_fd, write_fd = os.pipe()
+
+        try:
+            self.assertFalse(
+                self.worker.authorize_and_publish("1", write_fd)
+            )
+        finally:
+            os.close(read_fd)
+            os.close(write_fd)
+
+        self.execution.session.withdraw_unpublished_drop.assert_called_once_with(
+            self.target.parent.name
+        )
+
+        self.assertNotIn("1", self.worker.transfers)
+
+
 class FileTransferURIValidationTest(unittest.TestCase):
 
     def test_accepts_single_local_file(self):
@@ -296,6 +417,193 @@ class FileTransferURIValidationTest(unittest.TestCase):
             parse_file_uri(
                 b"file:///home/david/../secret.txt"
             )
+
+
+    def test_multiple_uri_parser(self):
+        from nord_user_api.file_transfer import parse_file_uris
+
+        self.assertEqual(
+            parse_file_uris(
+                b"file:///home/david/a.txt\n"
+                b"file:///home/david/b.txt\n"
+            ),
+            [
+                Path("/home/david/a.txt"),
+                Path("/home/david/b.txt"),
+            ],
+        )
+
+    def test_multiple_uri_parser_rejects_duplicates(self):
+        from nord_user_api.file_transfer import parse_file_uris
+
+        with self.assertRaises(ResourcePermissionError):
+            parse_file_uris(
+                b"file:///home/david/a.txt\n"
+                b"file:///home/david/a.txt\n"
+            )
+
+
+class DirectoryDropTest(unittest.TestCase):
+
+    def test_snapshot_preserves_tree_and_isolates_originals(self):
+        from nord_user_api.directory_drop import (
+            copy_directory_snapshot,
+        )
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            original = root / "Project"
+            original.mkdir()
+
+            nested = original / "src"
+            nested.mkdir()
+
+            empty = original / "empty"
+            empty.mkdir()
+
+            document = nested / "main.cpp"
+            document.write_bytes(b"original source")
+
+            private = root / "private.txt"
+            private.write_bytes(b"private")
+
+            (original / "escape.txt").symlink_to(private)
+            (original / ".secret").write_bytes(b"secret")
+            (original / "escape-directory").symlink_to(root)
+
+            executable = original / "program"
+            executable.write_bytes(b"executable")
+            executable.chmod(0o700)
+
+            destination = root / "VirtualProject"
+
+            descriptor = os.open(
+                original,
+                os.O_RDONLY | os.O_DIRECTORY,
+            )
+
+            try:
+                copy_directory_snapshot(descriptor, destination)
+            finally:
+                os.close(descriptor)
+
+            copied = destination / "src" / "main.cpp"
+
+            self.assertEqual(
+                copied.read_bytes(),
+                b"original source",
+            )
+
+            self.assertTrue((destination / "empty").is_dir())
+
+            self.assertNotEqual(
+                document.stat().st_ino,
+                copied.stat().st_ino,
+            )
+
+            document.write_bytes(b"external change")
+
+            self.assertEqual(
+                copied.read_bytes(),
+                b"original source",
+            )
+
+            self.assertFalse((destination / "escape.txt").exists())
+            self.assertFalse((destination / ".secret").exists())
+            self.assertFalse(
+                (destination / "escape-directory").exists()
+            )
+            self.assertFalse((destination / "program").exists())
+
+    def test_directory_selection_rejects_symbolic_links(self):
+        from nord_user_api.file_transfer import selected_drop_resource
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            home = root / "home"
+            home.mkdir()
+
+            outside = root / "outside"
+            outside.mkdir()
+
+            link = home / "link"
+            link.symlink_to(outside)
+
+            with self.assertRaises((OSError, ResourcePermissionError)):
+                with selected_drop_resource(link, home):
+                    self.fail("Symbolic link was accepted.")
+
+    def test_directory_selection_uses_directory_descriptor(self):
+        import stat
+
+        from nord_user_api.file_transfer import selected_drop_resource
+
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary).resolve()
+
+            folder = home / "Project"
+            folder.mkdir()
+
+            with selected_drop_resource(folder, home) as (
+                descriptor, parent
+            ):
+                self.assertTrue(
+                    stat.S_ISDIR(os.fstat(descriptor).st_mode)
+                )
+
+    def test_directory_drop_routes_through_permission_manager(self):
+        fixture = FileTransferWorkerTest()
+        fixture.setUp()
+
+        self.addCleanup(fixture.doCleanups)
+
+        folder = fixture.home / "Project"
+        folder.mkdir()
+
+        target = fixture.target.parent / "Project"
+
+        fixture.manager.grant_directory_drop.return_value = target
+
+        read_fd, write_fd = os.pipe()
+
+        try:
+            os.write(
+                write_fd,
+                folder.as_uri().encode() + bytes([13, 10]),
+            )
+        finally:
+            os.close(write_fd)
+
+        try:
+            fixture.worker.prepare("1", read_fd)
+        finally:
+            os.close(read_fd)
+
+        fixture.manager.authorize_file_share.assert_not_called()
+
+        read_fd, write_fd = os.pipe()
+
+        try:
+            self.assertTrue(
+                fixture.worker.authorize_and_publish("1", write_fd)
+            )
+        finally:
+            os.close(read_fd)
+            os.close(write_fd)
+
+        fixture.manager.authorize_file_share.assert_called_once_with(
+            fixture.identity,
+            folder,
+            directory=True,
+        )
+
+        fixture.manager.grant_directory_drop.assert_called_once()
+        fixture.manager.grant_file_share.assert_not_called()
+
+        self.assertEqual(
+            fixture.worker.transfers["1"]["targets"],
+            (target,),
+        )
 
 
 if __name__ == "__main__":
