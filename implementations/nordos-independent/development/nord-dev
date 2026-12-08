@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+WORK="${NORD_BUILD_ROOT:-$HOME/Development/Builds/NordOS}"
+HOST="$WORK/runtime/host"
+TARGET="x86_64-buildroot-linux-gnu"
+
+test -x "$HOST/bin/$TARGET-gcc"
+test -x "$HOST/bin/$TARGET-g++"
+test -f "$HOST/share/buildroot/toolchainfile.cmake"
+
+# Remove inherited host compilation settings.
+unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH
+unset LIBRARY_PATH LD_LIBRARY_PATH LD_PRELOAD
+unset CMAKE_PREFIX_PATH CMAKE_MODULE_PATH
+unset PKG_CONFIG_PATH PKG_CONFIG_LIBDIR
+unset PKG_CONFIG_SYSROOT_DIR
+unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
+
+export NORD_SDK_ROOT="$HOST"
+export NORD_TARGET_TRIPLE="$TARGET"
+export NORD_SDK_PROFILE="Independent"
+
+export CC="$HOST/bin/$TARGET-gcc"
+export CXX="$HOST/bin/$TARGET-g++"
+export AR="$HOST/bin/$TARGET-ar"
+export RANLIB="$HOST/bin/$TARGET-ranlib"
+
+export NORD_SDK_SYSROOT="$("$CC" -print-sysroot)"
+
+test -d "$NORD_SDK_SYSROOT/usr/include"
+test -d "$NORD_SDK_SYSROOT/usr/lib"
+
+export PATH="$HOST/bin:$PATH"
+
+export PKG_CONFIG="$HOST/bin/pkg-config"
+export PKG_CONFIG_SYSROOT_DIR="$NORD_SDK_SYSROOT"
+export PKG_CONFIG_LIBDIR="$NORD_SDK_SYSROOT/usr/lib/pkgconfig:$NORD_SDK_SYSROOT/usr/share/pkgconfig"
+
+test -x "$PKG_CONFIG"
+
+export CMAKE_TOOLCHAIN_FILE="$HOST/share/buildroot/toolchainfile.cmake"
+
+if (( $# > 0 )); then
+    exec "$@"
+fi
+
+export PS1='[Nord Development | Independent SDK] \u@\h:\w\$ '
+
+echo "Nord Development SDK"
+echo "Profile: $NORD_SDK_PROFILE"
+echo "Target:  $NORD_TARGET_TRIPLE"
+echo "Sysroot: $NORD_SDK_SYSROOT"
+
+exec bash --noprofile --norc -i
