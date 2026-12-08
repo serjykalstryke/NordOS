@@ -1,9 +1,10 @@
 """Central authorization authority for the Nord User API."""
 
 from dataclasses import dataclass
+import fcntl
 import os
 from pathlib import Path
-from .document_writeback import DocumentTarget
+from .document_writeback import DocumentTarget, file_version
 from .directory_permissions import selected_directory
 from .file_transfer import (
     open_relative_directory,
@@ -263,6 +264,34 @@ class PermissionManager:
 
         return result
 
+    def _lock_document_selection(
+        self, path, descriptor, parent_fd
+    ):
+        """Serialize persistent provisioning with document mutations."""
+
+        fcntl.flock(
+            parent_fd,
+            fcntl.LOCK_EX | fcntl.LOCK_NB,
+        )
+
+        parent = os.fstat(parent_fd)
+        original = os.fstat(descriptor)
+
+        with selected_file(path, self._home) as (
+            current, current_parent
+        ):
+            directory = os.fstat(current_parent)
+
+            if (
+                (parent.st_dev, parent.st_ino)
+                != (directory.st_dev, directory.st_ino)
+                or file_version(original)
+                != file_version(os.fstat(current))
+            ):
+                raise ResourcePermissionError(
+                    "The document changed during provisioning."
+                )
+
     def _provision_individual_documents(self, execution):
         """Materialize authorized documents for a new application session."""
 
@@ -294,6 +323,25 @@ class PermissionManager:
             # Never export its original descriptor to the application.
             try:
                 with selected_file(path, self._home) as (descriptor, parent_fd):
+                    self._lock_document_selection(
+                        path, descriptor, parent_fd
+                    )
+
+                    current_permission = self._registry().find(
+                        identity.application,
+                        "documents.sync",
+                        "file",
+                        str(path),
+                        "write",
+                    )
+
+                    if (
+                        current_permission is None
+                        or current_permission["id"] != permission["id"]
+                        or current_permission["connection_id"] is not None
+                    ):
+                        continue
+
                     target = DocumentTarget.capture(
                         self._home, path, descriptor, parent_fd
                     )
@@ -335,8 +383,8 @@ class PermissionManager:
                         path.name,
                     )
 
-            except FileNotFoundError:
-                # A deleted document is no longer available.
+            except (FileNotFoundError, BlockingIOError):
+                # Missing or busy resources must not be provisioned.
                 continue
 
         return provisioned
@@ -614,30 +662,34 @@ class PermissionManager:
         # Validate the resource using the same protections
         # as the existing document synchronization workflow.
         with selected_file(path, self._home) as (descriptor, parent_fd):
+            self._lock_document_selection(
+                path, descriptor, parent_fd
+            )
+
             DocumentTarget.capture(
                 self._home, path, descriptor, parent_fd
             )
 
-        registry = self._registry()
+            registry = self._registry()
 
-        previous = registry.find(
-            application,
-            "documents.sync",
-            "file",
-            str(path),
-            "write",
-        )
+            previous = registry.find(
+                application,
+                "documents.sync",
+                "file",
+                str(path),
+                "write",
+            )
 
-        if previous is not None and previous["connection_id"] is None:
-            return previous["id"]
+            if previous is not None and previous["connection_id"] is None:
+                return previous["id"]
 
-        return registry.grant(
-            application,
-            "documents.sync",
-            "file",
-            str(path),
-            "write",
-        )
+            return registry.grant(
+                application,
+                "documents.sync",
+                "file",
+                str(path),
+                "write",
+            )
 
     def virtual_home_projection(self, execution):
         """Return runtime-relative names for authorized working copies."""
@@ -956,6 +1008,11 @@ class PermissionManager:
                 selection = selected_file(path, self._home)
 
             with selection as (descriptor, parent_fd):
+                if remember:
+                    self._lock_document_selection(
+                        path, descriptor, parent_fd
+                    )
+
                 authorization = FileShareAuthorization(
                     identity.application,
                     identity.session,

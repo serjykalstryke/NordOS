@@ -289,6 +289,145 @@ class DocumentWritebackTest(unittest.TestCase):
             )
         )
 
+    def test_deletion_cannot_interleave_with_atomic_save(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from nord_user_api.documents import Documents
+
+        directory = self.home / "Documents"
+        directory.mkdir()
+
+        original = directory / "report.txt"
+        self.document.rename(original)
+        self.document = original
+        self.authorizer.select_file.return_value = original
+
+        document_id = self.edit(b"concurrent save")
+
+        replacing = Event()
+        release = Event()
+        actual_replace = os.replace
+
+        def paused_replace(*args, **kwargs):
+            replacing.set()
+
+            if not release.wait(5):
+                raise RuntimeError("Concurrency test timed out.")
+
+            return actual_replace(*args, **kwargs)
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with patch(
+                "nord_user_api.document_writeback.os.replace",
+                side_effect=paused_replace,
+            ):
+                future = pool.submit(
+                    self.request,
+                    "documents.commit",
+                    document_id=document_id,
+                )
+
+                try:
+                    self.assertTrue(replacing.wait(5))
+
+                    with self.assertRaisesRegex(
+                        ValueError, "operation is in progress"
+                    ):
+                        Documents(self.home).delete_file(
+                            "", original.name, lambda: True
+                        )
+
+                    self.assertTrue(original.exists())
+
+                finally:
+                    release.set()
+
+                response = future.result(timeout=5)
+                self.assertTrue(response["ok"], response)
+
+        self.assertEqual(
+            original.read_bytes(), b"concurrent save"
+        )
+
+        deleted = Documents(self.home).delete_file(
+            "", original.name, lambda: True
+        )
+
+        self.assertTrue(deleted["deleted"])
+        self.assertFalse(original.exists())
+
+        self.assertFalse(self.request(
+            "documents.commit", document_id=document_id
+        )["ok"])
+
+        self.assertFalse(original.exists())
+
+    def test_save_cannot_interleave_with_authorized_deletion(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from nord_user_api.documents import Documents
+
+        directory = self.home / "Documents"
+        directory.mkdir()
+
+        original = directory / "report.txt"
+        self.document.rename(original)
+        self.document = original
+        self.authorizer.select_file.return_value = original
+
+        document_id = self.edit(b"pending save")
+
+        deleting = Event()
+        release = Event()
+
+        def paused_deletion():
+            deleting.set()
+
+            if not release.wait(5):
+                raise RuntimeError("Concurrency test timed out.")
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(
+                Documents(self.home).delete_file,
+                "",
+                original.name,
+                lambda: True,
+                before_unlink=paused_deletion,
+            )
+
+            try:
+                self.assertTrue(deleting.wait(5))
+
+                response = self.request(
+                    "documents.commit",
+                    document_id=document_id,
+                )
+
+                self.assertFalse(response["ok"], response)
+
+                self.assertIn(
+                    "operation is in progress",
+                    response["error"],
+                )
+
+                self.assertEqual(
+                    original.read_bytes(), b"original"
+                )
+
+            finally:
+                release.set()
+
+            result = future.result(timeout=5)
+            self.assertTrue(result["deleted"])
+
+        self.assertFalse(original.exists())
+
+        self.assertFalse(self.request(
+            "documents.commit", document_id=document_id
+        )["ok"])
+
+        self.assertFalse(original.exists())
+
     def test_sync_rejects_read_access(self):
         response = self.request(
             "capabilities.request",

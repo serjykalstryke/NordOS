@@ -82,10 +82,14 @@ class DocumentTarget:
         try:
             with selected_file(self.path, self.home) as (original, directory):
                 try:
+                    fcntl.flock(
+                        directory,
+                        fcntl.LOCK_EX | fcntl.LOCK_NB,
+                    )
                     fcntl.flock(original, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError as error:
                     raise ResourcePermissionError(
-                        "Another save is in progress. Try again."
+                        "Another document operation is in progress. Try again."
                     ) from error
 
                 info = self._check_original(original, directory)

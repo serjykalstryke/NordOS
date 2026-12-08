@@ -1,5 +1,6 @@
 """User Space document operations."""
 
+import fcntl
 import os
 import stat
 import uuid
@@ -260,6 +261,16 @@ class Documents:
                 # Reopen the authorized directory after the prompt
                 # to detect replacement or relocation.
                 with self.directory(folder) as current_directory:
+                    try:
+                        fcntl.flock(
+                            current_directory,
+                            fcntl.LOCK_EX | fcntl.LOCK_NB,
+                        )
+                    except BlockingIOError as error:
+                        raise ValueError(
+                            "Another document operation is in progress. Try again."
+                        ) from error
+
                     current_parent = os.fstat(current_directory)
 
                     if (

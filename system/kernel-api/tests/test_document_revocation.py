@@ -220,6 +220,124 @@ class DocumentRevocationTest(unittest.TestCase):
             )
         ))
 
+
+    def test_busy_directory_blocks_persistent_provisioning(self):
+        import fcntl
+        from unittest.mock import Mock, patch
+
+        self.revoke()
+
+        descriptor = os.open(
+            self.document.parent,
+            os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC,
+        )
+
+        try:
+            fcntl.flock(
+                descriptor,
+                fcntl.LOCK_EX | fcntl.LOCK_NB,
+            )
+
+            with self.assertRaises(BlockingIOError):
+                self.manager.grant_document_permission(
+                    self.application,
+                    self.document,
+                )
+
+            authorizer = Mock()
+            authorizer.select_persistent_file.return_value = (
+                self.document, "persistent"
+            )
+
+            with self.execution() as execution:
+                with patch.object(
+                    self.manager, "_authorizer", authorizer
+                ):
+                    result = self.manager.provision_capability(
+                        execution,
+                        "documents.sync",
+                        "file",
+                        "write",
+                        "persistent",
+                    )
+
+                self.assertIsNone(result)
+                self.assertFalse(execution.adapter.resources)
+
+            self.assertEqual(
+                self.registry.list_permissions(
+                    self.application
+                ),
+                [],
+            )
+
+        finally:
+            os.close(descriptor)
+
+        identifier = self.manager.grant_document_permission(
+            self.application,
+            self.document,
+        )
+
+        self.assertIsNotNone(identifier)
+
+    def test_busy_directory_blocks_restored_document_grant(self):
+        import fcntl
+
+        descriptor = os.open(
+            self.document.parent,
+            os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC,
+        )
+
+        try:
+            fcntl.flock(
+                descriptor,
+                fcntl.LOCK_EX | fcntl.LOCK_NB,
+            )
+
+            with self.execution() as execution:
+                self.assertEqual(
+                    execution.provisioned_documents, {}
+                )
+                self.assertFalse(execution.adapter.resources)
+
+        finally:
+            os.close(descriptor)
+
+        with self.execution() as execution:
+            self.assertIn(
+                self.document,
+                execution.provisioned_documents,
+            )
+
+    def test_stale_permission_snapshot_cannot_grant_replacement(self):
+        from unittest.mock import patch
+
+        stale = self.registry.list_permissions(
+            self.application
+        )
+
+        self.revoke()
+
+        self.document.unlink()
+        self.document.write_bytes(b"replacement document")
+
+        with patch.object(
+            self.registry,
+            "list_permissions",
+            return_value=stale,
+        ):
+            with self.execution() as execution:
+                self.assertEqual(
+                    execution.provisioned_documents, {}
+                )
+                self.assertFalse(execution.adapter.resources)
+
+        self.assertEqual(
+            self.document.read_bytes(),
+            b"replacement document",
+        )
+
     def test_revocation_excludes_document_on_launch(self):
         self.revoke()
 
