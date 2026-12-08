@@ -1,0 +1,5 @@
+menu "NordOS System Components"
+
+source "$BR2_EXTERNAL_NORDOS_PATH/package/xdg-desktop-portal/Config.in"
+
+endmenu

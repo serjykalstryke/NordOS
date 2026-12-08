@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ROOT="$(realpath -e "${1:?Target rootfs required}")"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+SOURCE="$REPO/system"
+
+[[ "$ROOT" != "/" ]]
+test -x "$ROOT/usr/bin/python3"
+test -d "$SOURCE/kernel-api/nord_kernel_api"
+test -d "$SOURCE/user-api/nord_user_api"
+
+echo "===== ESTABLISH NORDOS ARCHITECTURE ====="
+
+for directory in \
+    UserSpace \
+    UserSpace/Home \
+    ApplicationSpace \
+    ApplicationSpace/NordOS \
+    ApplicationSpace/NordOS/Applications \
+    ApplicationSpace/NordOS/System \
+    ApplicationSpace/NordOS/System/Libraries \
+    ApplicationSpace/NordOS/System/Frameworks \
+    ApplicationSpace/NordOS/System/Services \
+    ApplicationSpace/NordOS/System/Resources \
+    ApplicationSpace/Linux \
+    ApplicationSpace/Linux/Applications \
+    ApplicationSpace/Linux/System/Runtime
+do
+    test ! -L "$ROOT/$directory"
+    install -d -m755 "$ROOT/$directory"
+done
+
+test ! -L "$ROOT/KernelSpace"
+install -d -m700 "$ROOT/KernelSpace"
+
+echo "===== CONFIGURE USER SPACE ====="
+
+if [[ ! -L "$ROOT/home" ]]; then
+    if [[ -d "$ROOT/home" ]]; then
+        rmdir "$ROOT/home"
+    fi
+
+    ln -s /UserSpace/Home "$ROOT/home"
+else
+    test "$(readlink "$ROOT/home")" = "/UserSpace/Home"
+fi
+
+for directory in Applications Documents Downloads \
+    Pictures Music Videos Games
+do
+    install -d -m755 "$ROOT/etc/skel/$directory"
+done
+
+echo "===== INSTALL EXISTING NORD APIS ====="
+
+LIBRARY="$ROOT/ApplicationSpace/NordOS/System/Libraries"
+
+for api in kernel user; do
+    DEST="$LIBRARY/$api-api/nord_${api}_api"
+
+    install -d -m755 "$DEST"
+
+    cp -R "$SOURCE/$api-api/nord_${api}_api/." "$DEST/"
+
+    find "$DEST" -type d -name __pycache__ \
+        -prune -exec rm -rf {} +
+
+    find "$DEST" -type f -name '*.pyc' -delete
+    find "$DEST" -type d -exec chmod 755 {} +
+    find "$DEST" -type f -exec chmod 644 {} +
+done
+
+echo "===== INSTALL USER API ENTRY POINT ====="
+
+SERVICE="$ROOT/ApplicationSpace/NordOS/System/Services/nord-user-api"
+
+cat > "$SERVICE" <<'PYTHON'
+#!/usr/bin/python3
+import sys
+
+library = "/ApplicationSpace/NordOS/System/Libraries"
+
+sys.path.insert(0, library + "/kernel-api")
+sys.path.insert(0, library + "/user-api")
+
+from nord_user_api.cli import main
+
+sys.exit(main())
+PYTHON
+
+chmod 755 "$SERVICE"
+
+install -d -m755 "$ROOT/usr/local/bin"
+
+ln -sfn \
+    /ApplicationSpace/NordOS/System/Services/nord-user-api \
+    "$ROOT/usr/local/bin/nord-user-api"
+
+echo "===== ESTABLISH NORDOS IDENTITY ====="
+
+install -d "$ROOT/usr/lib"
+
+rm -f "$ROOT/etc/os-release" "$ROOT/usr/lib/os-release"
+
+cat > "$ROOT/usr/lib/os-release" <<'RELEASE'
+NAME="NordOS"
+PRETTY_NAME="NordOS Independent Foundation"
+ID=nordos
+VERSION_ID="0.1.0"
+VERSION="0.1.0 Developer Preview"
+RELEASE
+
+chmod 644 "$ROOT/usr/lib/os-release"
+
+ln -s ../usr/lib/os-release "$ROOT/etc/os-release"
+
+printf 'Welcome to NordOS\n' > "$ROOT/etc/issue"
+
+echo "===== NORD FOUNDATION CORE INSTALLED ====="
+
+# Install native system maintenance infrastructure.
+HEIMDALL_SOURCE="$(dirname "$REPO")/NordHeimdall"
+
+"$HEIMDALL_SOURCE/distribution/install-native" "$ROOT"
+
+# Forge publishes the installed system composition.
+"$REPO/implementations/nordos-independent/forge/generate-composition" "$ROOT"
+
+
+# Publish the native User API command in the system executable path.
+install -d -m755 "$ROOT/usr/bin"
+
+ln -sfn     /ApplicationSpace/NordOS/System/Services/nord-user-api     "$ROOT/usr/bin/nord-user-api"

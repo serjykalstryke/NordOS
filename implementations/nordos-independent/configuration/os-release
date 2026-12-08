@@ -1,0 +1,5 @@
+NAME="NordOS"
+PRETTY_NAME="NordOS Independent Foundation"
+ID=nordos
+VERSION_ID="0.1.0"
+VERSION="0.1.0 Bootstrap"

@@ -1,0 +1,25 @@
+#!/bin/sh
+
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mount -t tmpfs tmpfs /run
+
+hostname nordos
+
+clear
+
+echo "========================================"
+echo "          N O R D   O S"
+echo "       Independent Foundation"
+echo "========================================"
+echo
+echo "Kernel: $(uname -r)"
+echo "Architecture: $(uname -m)"
+echo
+echo "NordOS independent bootstrap initialized."
+echo
+
+exec /bin/sh
