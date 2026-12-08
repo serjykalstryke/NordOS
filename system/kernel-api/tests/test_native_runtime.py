@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from nord_user_api.api import UserAPI
+from nord_user_api.permission_registry import PermissionRegistry
 from nord_user_api.backends import BackendError
 from nord_user_api.runtime import application_data
 
@@ -100,6 +101,13 @@ class NativeRuntimeTest(unittest.TestCase):
             home=self.home,
             application_space=self.space,
             authorizer=self.authorizer
+        )
+
+        self.api.permission_manager._permission_registry = (
+            PermissionRegistry(
+                self.home / ".nord-resource-broker"
+                / "permissions.sqlite3"
+            )
         )
 
         self.backend = self.api.backends["nordos"]
@@ -301,7 +309,7 @@ class NativeRuntimeTest(unittest.TestCase):
 
         self.authorizer.side_effect = (
             lambda permission:
-                permission.filename != "denied.txt"
+                permission.filename not in ("denied.txt", "deny-delete.txt")
         )
 
         selected_file = (
@@ -312,27 +320,101 @@ class NativeRuntimeTest(unittest.TestCase):
             "NordOS native capability probe"
         )
 
+
+        denied_document = self.documents / "deny-delete.txt"
+        approved_document = self.documents / "approve-delete.txt"
+
+        denied_document.write_text("Preserve this document.")
+        approved_document.write_text("Disposable document.")
+
+        directory = self.documents / "snapshot-probe"
+        nested = directory / "nested"
+        nested.mkdir(parents=True)
+
+        snapshot_document = nested / "document.txt"
+        snapshot_document.write_text(
+            "NordOS directory snapshot probe"
+        )
+
+
         if os.environ.get("NORD_TEST_DESKTOP_PICKER") == "1":
             from nord_user_api.native_authorizer import NativeAuthorizer
 
-            print(
-                "\nCancel the first picker."
-                "\nIn the second picker, press Ctrl+L and enter this folder"
-                f"\n{selected_file.parent}\n"
-                f"Select {selected_file.name}, click Open, then Allow once for read access."
-                "\nIn the third picker, select the same file again, "
-                "click Open, then Allow synchronization once for ongoing document synchronization.",
-                flush=True,
+            picker = NativeAuthorizer(
+                executable=os.environ.get("NORD_TEST_PERMISSION")
             )
-            picker = NativeAuthorizer()
+
+            file_count = 0
+            directory_count = 0
 
             def select_fixture(permission):
+                nonlocal file_count
+                file_count += 1
+
+                if file_count == 1:
+                    instruction = "STEP 1/5: Cancel this file picker."
+                elif file_count == 2:
+                    instruction = (
+                        "STEP 2/5: Select this FILE:\n"
+                        f"{selected_file}\n"
+                        "Click Open, then Allow once."
+                    )
+                else:
+                    instruction = (
+                        "STEP 3/5: Select this SAME FILE:\n"
+                        f"{selected_file}\n"
+                        "Click Open, then Allow synchronization once."
+                    )
+
+                print("\n" + instruction, flush=True)
+
                 selection = picker.select_file(permission)
+
+                print(f"Selection: {selection!r}", flush=True)
+
                 if selection is not None:
-                    self.assertEqual(Path(selection).resolve(), selected_file.resolve())
+                    self.assertEqual(
+                        Path(selection).resolve(),
+                        selected_file.resolve(),
+                    )
+
+                return selection
+
+            def select_directory_fixture(permission):
+                nonlocal directory_count
+                directory_count += 1
+
+                if directory_count == 1:
+                    instruction = "STEP 4/5: Cancel this directory picker."
+                else:
+                    instruction = (
+                        "STEP 5/5: Select this DIRECTORY:\n"
+                        f"{directory}\n"
+                        "Approve read-only folder access."
+                    )
+
+                print("\n" + instruction, flush=True)
+
+                selection = picker.select_directory(permission)
+
+                print(
+                    f"Directory selection: {selection!r}",
+                    flush=True,
+                )
+
+                if selection is not None:
+                    self.assertEqual(
+                        Path(selection).resolve(),
+                        directory.resolve(),
+                    )
+
                 return selection
 
             self.authorizer.select_file.side_effect = select_fixture
+            self.authorizer.select_directory.side_effect = (
+                select_directory_fixture
+            )
+
         else:
             from nord_user_api.document_portal import DocumentPortalAdapter
             from nord_user_api.resource_grants import ExecutionIdentity
@@ -372,6 +454,13 @@ class NativeRuntimeTest(unittest.TestCase):
                 str(selected_path),
             ]
 
+
+        if os.environ.get("NORD_TEST_DESKTOP_PICKER") != "1":
+            self.authorizer.select_directory.side_effect = [
+                None,
+                str(directory),
+            ]
+
         manager = self.api.permission_manager
 
         with patch.object(
@@ -381,7 +470,7 @@ class NativeRuntimeTest(unittest.TestCase):
         ) as provision:
             result = self.api.launch("test.runtime")
 
-        self.assertEqual(provision.call_count, 3)
+        self.assertEqual(provision.call_count, 5)
 
         self.assertEqual(
             [
@@ -392,6 +481,8 @@ class NativeRuntimeTest(unittest.TestCase):
                 ("documents.read", "file", "read", "once"),
                 ("documents.read", "file", "read", "once"),
                 ("documents.sync", "file", "write", "once"),
+                ("directories.read", "directory", "read", "once"),
+                ("directories.read", "directory", "read", "once"),
             ],
         )
 
@@ -440,7 +531,28 @@ class NativeRuntimeTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            self.authorizer.call_count, 5
+            self.authorizer.call_count, 7
+        )
+
+
+        self.assertEqual(
+            self.authorizer.select_directory.call_count, 2
+        )
+
+        self.assertEqual(
+            denied_document.read_text(),
+            "Preserve this document.",
+        )
+
+        self.assertFalse(approved_document.exists())
+
+        self.assertEqual(
+            snapshot_document.read_text(),
+            "NordOS directory snapshot probe",
+        )
+
+        self.assertFalse(
+            (directory / "unauthorized").exists()
         )
 
         for call in self.authorizer.call_args_list:

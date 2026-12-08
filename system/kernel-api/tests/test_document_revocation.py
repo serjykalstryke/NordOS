@@ -114,6 +114,112 @@ class DocumentRevocationTest(unittest.TestCase):
             len(self.registry.list_permissions(self.application)), 1
         )
 
+
+    def delete_document(self, execution, approved):
+        import json
+
+        from nord_user_api.api import UserAPI
+        from nord_user_api.confined_session import SessionBroker
+
+        authorizer = lambda permission: approved
+
+        api = UserAPI(
+            home=self.home,
+            authorizer=authorizer,
+        )
+
+        api.permission_manager = PermissionManager(
+            authorizer,
+            self.registry,
+            home=self.home,
+        )
+
+        broker = SessionBroker(
+            api,
+            self.application,
+            execution_identity=execution.identity,
+            execution=execution,
+        )
+
+        return broker.handle(json.dumps({
+            "version": 1,
+            "operation": "documents.delete",
+            "folder": "",
+            "filename": self.document.name,
+        }).encode())
+
+    def test_denied_deletion_preserves_persistent_permission(self):
+        with self.execution() as execution:
+            response = self.delete_document(execution, False)
+
+            self.assertFalse(response["ok"], response)
+            self.assertEqual(
+                self.document.read_bytes(), b"original"
+            )
+
+        with self.execution() as execution:
+            self.assertIn(
+                self.document,
+                execution.provisioned_documents,
+            )
+
+    def test_deleted_document_permission_cannot_authorize_replacement(self):
+        other_permission = self.registry.grant(
+            "other-app",
+            "documents.sync",
+            "file",
+            str(self.document),
+            "write",
+        )
+
+        with self.execution() as execution:
+            response = self.delete_document(execution, True)
+            self.assertTrue(response["ok"], response)
+            self.assertFalse(self.document.exists())
+
+        self.document.write_bytes(b"new unrelated document")
+
+        with self.execution() as execution:
+            self.assertNotIn(
+                self.document,
+                execution.provisioned_documents,
+                "A deleted document grant authorized a replacement.",
+            )
+
+        for application, identifier in (
+            (self.application, self.permission),
+            ("other-app", other_permission),
+        ):
+            self.assertFalse(any(
+                record["id"] == identifier
+                for record in self.registry.list_permissions(
+                    application
+                )
+            ))
+
+    def test_registry_failure_prevents_document_deletion(self):
+        from unittest.mock import patch
+
+        with self.execution() as execution:
+            with patch.object(
+                self.registry,
+                "revoke_document_permissions",
+                side_effect=RuntimeError("Registry unavailable"),
+            ):
+                response = self.delete_document(execution, True)
+
+            self.assertFalse(response["ok"], response)
+            self.assertEqual(
+                self.document.read_bytes(), b"original"
+            )
+
+        self.assertTrue(any(
+            record["id"] == self.permission
+            for record in self.registry.list_permissions(
+                self.application
+            )
+        ))
+
     def test_revocation_excludes_document_on_launch(self):
         self.revoke()
 

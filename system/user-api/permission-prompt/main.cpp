@@ -57,11 +57,17 @@ int main(int argc, char** argv)
     const bool exporting =
         operation == "documents.export_text";
 
+    const bool deleting =
+        operation == "documents.delete";
+
     const bool sharing =
         operation == "resources.share";
 
     const bool capability =
         operation == "capabilities.request";
+
+    const bool directoryReadCapability =
+        capability && filename == "directory; read; once";
 
     const bool writableCapability =
         capability &&
@@ -78,7 +84,7 @@ int main(int argc, char** argv)
         capability && directory == "documents.import";
 
     if (!exporting && !sharing && !capability &&
-        operation != "documents.folders")
+        operation != "documents.folders" && !deleting)
         return 2;
 
     ui::Application app(argc, argv);
@@ -127,10 +133,21 @@ int main(int argc, char** argv)
         heading->setText("Allow document export?");
         explanation->setText("The application wants to create a copy "
                              "of a document in your personal files.");
+    } else if (deleting) {
+        heading->setText("Delete this document?");
+        explanation->setText(
+            "The application wants to permanently delete "
+            "a document from your personal files."
+        );
     } else if (operation == "documents.folders") {
         heading->setText("Allow directory access?");
         explanation->setText("The application wants to list folders "
                              "in your personal files.");
+    } else if (directoryReadCapability) {
+        heading->setText("Allow folder access?");
+        explanation->setText(
+            "The application wants to read a folder you select."
+        );
     } else if (writableCapability) {
         if (synchronizedCapability) {
             heading->setText("Allow document synchronization?");
@@ -161,7 +178,7 @@ int main(int argc, char** argv)
     location->setWrap(true);
     location->setLayoutHints(fill);
 
-    if (exporting || sharing || capability) {
+    if (exporting || sharing || capability || deleting) {
         auto* name = content->addChild<ui::Label>(
             capability
                 ? "Requested access: " + filename
@@ -190,6 +207,13 @@ int main(int argc, char** argv)
                             : "This permission applies only to this request."
     );
 
+    if (deleting) {
+        note->setText(
+            "This removes the original document from User Space. "
+            "It will not be moved to Trash."
+        );
+    }
+
     note->setWrap(true);
     note->setLayoutHints(fill);
 
@@ -202,7 +226,9 @@ int main(int argc, char** argv)
     );
 
     auto* allow = actions->addChild<ui::DialogButton>(
-        synchronizedCapability
+        deleting
+            ? "Delete permanently"
+            : synchronizedCapability
             ? "Allow synchronization once"
             : (importCapability
                 ? "Import copy"
@@ -281,9 +307,21 @@ int main(int argc, char** argv)
     // There is no mapped permission window to parent the initial picker to.
     ui::FileChooser chooser;
     if (capability) {
-        chooser.setMode(ui::FileChooser::Mode::OpenFile);
-        const std::string action = importCapability ? "import" : (writableCapability ? "edit" : "read");
-        chooser.setTitle("Choose a file for " + application + " to " + action);
+        chooser.setMode(
+            directoryReadCapability
+                ? ui::FileChooser::Mode::OpenFolder
+                : ui::FileChooser::Mode::OpenFile
+        );
+
+        const std::string action =
+            importCapability ? "import"
+            : (writableCapability ? "edit" : "read");
+
+        chooser.setTitle(
+            directoryReadCapability
+                ? "Choose a folder for " + application + " to read"
+                : "Choose a file for " + application + " to " + action
+        );
         chooser.onAccepted = [&](const auto& paths, const auto&) {
             if (paths.size() != 1) {
                 app.quit(1);
@@ -299,13 +337,23 @@ int main(int argc, char** argv)
 
             selectedPath = paths.front();
             const std::string name = "“" + file.filename().string() + "”";
-            if (importCapability)
+            if (directoryReadCapability)
+                heading->setText(
+                    "Allow this app to read the contents of " + name + " once?"
+                );
+            else if (importCapability)
                 heading->setText("Import a copy of " + name + "?");
             else if (synchronizedCapability)
                 heading->setText("Allow changes to " + name + " to be saved back?");
             else
                 heading->setText("Allow this app to " + action + " " + name + " once?");
-            explanation->setText("Selected file: " + selectedPath);
+
+            explanation->setText(
+                (directoryReadCapability
+                    ? "Selected folder: "
+                    : "Selected file: ")
+                + selectedPath
+            );
             showPermission();
         };
         chooser.onRejected = [&] { app.quit(1); };

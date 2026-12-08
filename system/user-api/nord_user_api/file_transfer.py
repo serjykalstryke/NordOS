@@ -173,6 +173,42 @@ def open_relative_file(root, relative):
 
 
 @contextmanager
+def open_relative_directory(root, relative):
+    """Open a directory beneath a trusted root without following symlinks."""
+
+    relative = Path(relative)
+
+    if (
+        not relative.parts
+        or relative.is_absolute()
+        or ".." in relative.parts
+    ):
+        raise ResourcePermissionError(
+            "A directory must be selected."
+        )
+
+    flags = (
+        os.O_RDONLY | os.O_DIRECTORY
+        | os.O_NOFOLLOW | os.O_CLOEXEC
+    )
+
+    directory = os.open(root, flags)
+
+    try:
+        for component in relative.parts:
+            next_fd = os.open(
+                component, flags, dir_fd=directory
+            )
+            os.close(directory)
+            directory = next_fd
+
+        yield directory
+
+    finally:
+        os.close(directory)
+
+
+@contextmanager
 def selected_drop_resource(path, home):
     """Open a personal resource without traversing symbolic links."""
 

@@ -246,9 +246,31 @@ class UserAPI:
             "documents.folders",
             "documents.files",
             "documents.import_text",
-            "documents.export_text"
+            "documents.export_text",
+            "documents.delete"
         ):
             permission = PermissionRequest.from_request(request)
+
+            if operation == "documents.delete":
+                result = self.documents.delete_file(
+                    permission.folder,
+                    permission.filename,
+                    lambda: self.permission_manager.authorize(permission),
+                    before_unlink=lambda: (
+                        self.permission_manager
+                        .revoke_deleted_document_permissions(
+                            permission.folder,
+                            permission.filename,
+                        )
+                    ),
+                )
+
+                if result is None:
+                    raise PermissionDenied(
+                        "Document deletion was not authorized."
+                    )
+
+                return result
 
             if not self.permission_manager.authorize(permission):
                 raise PermissionDenied(

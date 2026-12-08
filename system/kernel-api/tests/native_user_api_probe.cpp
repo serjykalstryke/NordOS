@@ -71,16 +71,17 @@ int main()
     };
 
 
-    auto requestFileCapability = [&](
+    auto requestResourceCapability = [&](
         const std::string& capability,
-        const std::string& access)
+        const std::string& access,
+        const std::string& resourceKind = "file")
         -> std::optional<UserApiClient::Result>
     {
         std::optional<UserApiClient::Result> result;
 
         if (!client.requestCapability(
                 capability,
-                "file",
+                resourceKind,
                 access,
                 "once",
                 [&](auto response) {
@@ -167,7 +168,7 @@ int main()
     }
 
 
-    auto rejectedCapability = requestFileCapability(
+    auto rejectedCapability = requestResourceCapability(
         "documents.read", "read");
 
     if (!rejectedCapability || rejectedCapability->ok ||
@@ -177,7 +178,7 @@ int main()
         return 9;
     }
 
-    auto selected = requestFileCapability(
+    auto selected = requestResourceCapability(
         "documents.read", "read");
 
     if (!selected || !selected->ok ||
@@ -227,7 +228,7 @@ int main()
     }
 
     // Request a separate writable working copy.
-    auto writableSelection = requestFileCapability(
+    auto writableSelection = requestResourceCapability(
         "documents.sync", "write");
 
     if (!writableSelection || !writableSelection->ok ||
@@ -334,6 +335,101 @@ int main()
                   << (committed ? committed->error : "No response") << "\n";
         return 23;
     }
+
+
+    auto deniedDeletion = request(
+        "documents.delete", {
+            {"folder", ""},
+            {"filename", "deny-delete.txt"}
+        });
+
+    if (!deniedDeletion || deniedDeletion->ok ||
+        deniedDeletion->error != "User authorization denied.") {
+        std::cerr << "Document deletion denial failed.\n";
+        return 24;
+    }
+
+    auto approvedDeletion = request(
+        "documents.delete", {
+            {"folder", ""},
+            {"filename", "approve-delete.txt"}
+        });
+
+    if (!approvedDeletion || !approvedDeletion->ok ||
+        !approvedDeletion->data["deleted"].toBool()) {
+        std::cerr << "Authorized document deletion failed.\n";
+        return 25;
+    }
+
+    auto deniedDirectory = requestResourceCapability(
+        "directories.read", "read", "directory");
+
+    if (!deniedDirectory || deniedDirectory->ok) {
+        std::cerr << "Directory authorization denial failed.\n";
+        return 26;
+    }
+
+    auto directory = requestResourceCapability(
+        "directories.read", "read", "directory");
+
+    if (!directory || !directory->ok ||
+        !directory->data["approved"].toBool() ||
+        !directory->data["provisioned"].toBool()) {
+        std::cerr << "Directory provisioning failed.\n";
+        return 27;
+    }
+
+    const auto directoryPath =
+        directory->data["path"].toString();
+
+    if (directoryPath.rfind(
+            "/run/nord/user-space/Session/", 0) != 0 ||
+        !std::filesystem::is_directory(directoryPath)) {
+        std::cerr << "Invalid directory snapshot path.\n";
+        return 28;
+    }
+
+    const auto nestedDocument =
+        std::filesystem::path(directoryPath)
+        / "nested" / "document.txt";
+
+    std::ifstream directoryInput(nestedDocument);
+
+    if (!directoryInput.is_open()) {
+        std::cerr << "Snapshot document unavailable.\n";
+        return 29;
+    }
+
+    const std::string snapshotContents(
+        (std::istreambuf_iterator<char>(directoryInput)),
+        std::istreambuf_iterator<char>());
+
+    directoryInput.close();
+
+    if (snapshotContents != "NordOS directory snapshot probe") {
+        std::cerr << "Incorrect directory snapshot contents.\n";
+        return 30;
+    }
+
+    std::ofstream forbiddenWrite(
+        nestedDocument, std::ios::trunc);
+
+    if (forbiddenWrite.is_open()) {
+        std::cerr << "Directory snapshot permits writing.\n";
+        return 31;
+    }
+
+    std::error_code directoryError;
+
+    if (std::filesystem::create_directory(
+            std::filesystem::path(directoryPath) / "unauthorized",
+            directoryError)) {
+        std::cerr << "Directory snapshot permits creation.\n";
+        return 32;
+    }
+
+    std::cout << "Native C++ document deletion validated.\n";
+    std::cout << "Native C++ directory snapshot validated.\n";
 
     std::cout << "Native C++ document write-back validated.\n";
 

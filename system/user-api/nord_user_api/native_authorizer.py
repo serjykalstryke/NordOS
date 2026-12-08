@@ -52,6 +52,10 @@ class NativeAuthorizer:
     def select_file(self, permission):
         return self._select_file(permission)
 
+    def select_directory(self, permission):
+        """Receive a selected directory from the trusted prompt."""
+        return self._select_file(permission)
+
     def select_persistent_file(self, permission):
         return self._select_file(permission, persistent=True)
 

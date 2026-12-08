@@ -42,7 +42,8 @@ class PermissionRequest:
 
         if operation in (
             "documents.export_text",
-            "documents.import_text"
+            "documents.import_text",
+            "documents.delete"
         ):
             filename = component(request["filename"])
 

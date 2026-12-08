@@ -1009,6 +1009,43 @@ class DirectoryDropTest(unittest.TestCase):
                     stat.S_ISDIR(os.fstat(descriptor).st_mode)
                 )
 
+    def test_portal_directory_open_rejects_symlinks_and_traversal(self):
+        import stat
+
+        from nord_user_api.file_transfer import open_relative_directory
+
+        with tempfile.TemporaryDirectory() as temporary:
+            mount = Path(temporary).resolve()
+
+            document = mount / "portal-document"
+            document.mkdir()
+
+            folder = document / "Project"
+            folder.mkdir()
+
+            with open_relative_directory(
+                mount,
+                Path("portal-document/Project"),
+            ) as descriptor:
+                self.assertTrue(
+                    stat.S_ISDIR(os.fstat(descriptor).st_mode)
+                )
+
+            link = mount / "shortcut"
+            link.symlink_to(folder, target_is_directory=True)
+
+            with self.assertRaises(OSError):
+                with open_relative_directory(
+                    mount, Path("shortcut")
+                ):
+                    self.fail("Symbolic directory was accepted.")
+
+            with self.assertRaises(ResourcePermissionError):
+                with open_relative_directory(
+                    mount, Path("../Project")
+                ):
+                    self.fail("Directory traversal was accepted.")
+
     def test_directory_drop_routes_through_permission_manager(self):
         fixture = FileTransferWorkerTest()
         fixture.setUp()

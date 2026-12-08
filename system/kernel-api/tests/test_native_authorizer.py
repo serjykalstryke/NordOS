@@ -43,6 +43,20 @@ class NativeAuthorizerTest(unittest.TestCase):
 
         self.assertEqual(result, Path(selected))
 
+    def test_valid_directory_selection(self):
+        selected = "/run/user/1000/doc/1234/project"
+
+        with self.run_response(json.dumps({
+            "version": 1,
+            "approved": True,
+            "path": selected,
+        })):
+            result = self.authorizer.select_directory(
+                self.permission
+            )
+
+        self.assertEqual(result, Path(selected))
+
     def test_denied_selection(self):
         with self.run_response("", returncode=1):
             self.assertIsNone(

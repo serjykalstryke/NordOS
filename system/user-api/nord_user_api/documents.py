@@ -216,3 +216,100 @@ class Documents:
             "filename": filename,
             "bytes_written": len(data)
         }
+
+    def delete_file(
+        self, folder, filename, authorize, *, before_unlink=None
+    ):
+        """Delete one explicitly authorized regular document."""
+
+        component(filename)
+
+        def version(info):
+            return (
+                info.st_dev,
+                info.st_ino,
+                info.st_mode,
+                info.st_uid,
+                info.st_gid,
+                info.st_nlink,
+                info.st_size,
+                info.st_mtime_ns,
+                info.st_ctime_ns,
+            )
+
+        with self.directory(folder) as directory:
+            parent = os.fstat(directory)
+
+            identity = os.open(
+                filename,
+                os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC,
+                dir_fd=directory,
+            )
+
+            try:
+                initial = os.fstat(identity)
+
+                if not stat.S_ISREG(initial.st_mode):
+                    raise ValueError(
+                        "Only regular documents can be deleted."
+                    )
+
+                if authorize() is not True:
+                    return None
+
+                # Reopen the authorized directory after the prompt
+                # to detect replacement or relocation.
+                with self.directory(folder) as current_directory:
+                    current_parent = os.fstat(current_directory)
+
+                    if (
+                        current_parent.st_dev,
+                        current_parent.st_ino,
+                    ) != (parent.st_dev, parent.st_ino):
+                        raise ValueError(
+                            "The document directory changed."
+                        )
+
+                    current = os.stat(
+                        filename,
+                        dir_fd=current_directory,
+                        follow_symlinks=False,
+                    )
+
+                    if version(current) != version(initial):
+                        raise ValueError(
+                            "The document changed during authorization."
+                        )
+
+                    if before_unlink is not None:
+                        before_unlink()
+
+                        # Registry updates may take time. Verify the
+                        # document again before performing deletion.
+                        current = os.stat(
+                            filename,
+                            dir_fd=current_directory,
+                            follow_symlinks=False,
+                        )
+
+                        if version(current) != version(initial):
+                            raise ValueError(
+                                "The document changed before deletion."
+                            )
+
+                    os.unlink(
+                        filename,
+                        dir_fd=current_directory,
+                    )
+
+                    os.fsync(current_directory)
+
+            finally:
+                os.close(identity)
+
+        return {
+            "location": "Documents",
+            "folder": folder,
+            "filename": filename,
+            "deleted": True,
+        }

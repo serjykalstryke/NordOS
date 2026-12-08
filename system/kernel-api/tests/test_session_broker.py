@@ -17,6 +17,7 @@ from nord_user_api.large_requests import (
 )
 from nord_kernel_api import KernelAPI
 from nord_user_api.api import UserAPI
+from nord_user_api.permission_registry import PermissionRegistry
 from nord_user_api.confined_session import (
     MAX_MESSAGE_BYTES,
     SessionBroker,
@@ -41,6 +42,13 @@ class SessionBrokerTest(unittest.TestCase):
         self.api = UserAPI(
             home=self.home,
             authorizer=self.authorizer
+        )
+
+        self.api.permission_manager._permission_registry = (
+            PermissionRegistry(
+                self.home / ".nord-resource-broker"
+                / "permissions.sqlite3"
+            )
         )
 
         self.broker = SessionBroker(
@@ -121,6 +129,140 @@ class SessionBrokerTest(unittest.TestCase):
         self.assertEqual(
             (self.documents / "allowed.txt").read_text(),
             "Authorized content"
+        )
+
+    def test_authorized_document_deletion(self):
+        document = self.documents / "allowed.txt"
+        document.write_text("Authorized deletion.")
+
+        response = self.request(
+            operation="documents.delete",
+            filename="allowed.txt",
+        )
+
+        self.assertTrue(response["ok"], response)
+        self.assertTrue(response["result"]["deleted"])
+        self.assertFalse(document.exists())
+
+        self.authorizer.assert_called_once()
+        permission = self.authorizer.call_args.args[0]
+
+        self.assertEqual(permission.operation, "documents.delete")
+        self.assertEqual(permission.filename, "allowed.txt")
+        self.assertEqual(permission.application, "test.application")
+
+    def test_denied_document_deletion(self):
+        document = self.documents / "protected.txt"
+        document.write_text("Preserve this document.")
+
+        self.authorizer.return_value = False
+
+        response = self.request(
+            operation="documents.delete",
+            filename="protected.txt",
+        )
+
+        self.assertFalse(response["ok"])
+        self.assertEqual(
+            document.read_text(),
+            "Preserve this document.",
+        )
+
+    def test_document_deletion_rejects_non_regular_files(self):
+        original = self.documents / "original.txt"
+        original.write_text("Original content")
+
+        alias = self.documents / "alias"
+        alias.symlink_to(original)
+
+        folder = self.documents / "folder"
+        folder.mkdir()
+
+        fifo = self.documents / "fifo"
+        os.mkfifo(fifo)
+
+        for filename in ("alias", "folder", "fifo"):
+            with self.subTest(filename=filename):
+                response = self.request(
+                    operation="documents.delete",
+                    filename=filename,
+                )
+
+                self.assertFalse(response["ok"])
+
+        self.assertTrue(alias.is_symlink())
+        self.assertTrue(folder.is_dir())
+        self.assertTrue(fifo.exists())
+        self.assertEqual(original.read_text(), "Original content")
+
+        self.authorizer.assert_not_called()
+
+    def test_document_deletion_rejects_invalid_paths(self):
+        for filename in (
+            "../outside.txt",
+            "/tmp/outside.txt",
+            ".hidden",
+        ):
+            with self.subTest(filename=filename):
+                response = self.request(
+                    operation="documents.delete",
+                    filename=filename,
+                )
+                self.assertFalse(response["ok"])
+
+        self.authorizer.assert_not_called()
+
+    def test_document_deletion_rejects_missing_file(self):
+        response = self.request(
+            operation="documents.delete",
+            filename="missing.txt",
+        )
+
+        self.assertFalse(response["ok"])
+        self.authorizer.assert_not_called()
+
+    def test_document_deletion_rejects_replacement_during_prompt(self):
+        document = self.documents / "document.txt"
+        document.write_text("Original content")
+
+        def authorize(permission):
+            replacement = self.documents / "replacement.txt"
+            replacement.write_text("Replacement content")
+            os.replace(replacement, document)
+            return True
+
+        self.authorizer.side_effect = authorize
+
+        response = self.request(
+            operation="documents.delete",
+            filename="document.txt",
+        )
+
+        self.assertFalse(response["ok"])
+        self.assertEqual(
+            document.read_text(),
+            "Replacement content",
+        )
+
+    def test_document_deletion_rejects_changes_during_prompt(self):
+        document = self.documents / "document.txt"
+        document.write_text("Original content")
+
+        def authorize(permission):
+            document.write_text("Externally modified document.")
+            return True
+
+        self.authorizer.side_effect = authorize
+
+        response = self.request(
+            operation="documents.delete",
+            filename="document.txt",
+        )
+
+        self.assertFalse(response["ok"])
+        self.assertEqual(
+            document.read_text(),
+            "Externally modified document.",
         )
 
     def test_invalid_messages_are_rejected(self):

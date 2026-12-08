@@ -203,6 +203,92 @@ class DocumentWritebackTest(unittest.TestCase):
             recovery_copies[0].stat().st_mode & 0o777, 0o600
         )
 
+
+    def test_deleted_original_cannot_be_recreated_by_save(self):
+        from nord_user_api.documents import Documents
+
+        documents = self.home / "Documents"
+        documents.mkdir()
+
+        original = documents / "report.txt"
+        self.document.rename(original)
+        self.document = original
+        self.authorizer.select_file.return_value = original
+
+        document_id = self.edit(b"unsaved session edit")
+
+        result = Documents(self.home).delete_file(
+            "", original.name, lambda: True
+        )
+
+        self.assertTrue(result["deleted"])
+        self.assertFalse(original.exists())
+
+        response = self.request(
+            "documents.commit", document_id=document_id
+        )
+
+        self.assertFalse(response["ok"], response)
+        self.assertFalse(original.exists())
+
+    def test_deleted_original_is_not_recreated_on_sync_close(self):
+        from nord_user_api.documents import Documents
+
+        documents = self.home / "Documents"
+        documents.mkdir()
+
+        original = documents / "report.txt"
+        self.document.rename(original)
+        self.document = original
+        self.authorizer.select_file.return_value = original
+
+        self.edit(
+            b"pending synchronized edit",
+            capability="documents.sync",
+        )
+
+        result = Documents(self.home).delete_file(
+            "", original.name, lambda: True
+        )
+
+        self.assertTrue(result["deleted"])
+        self.assertFalse(original.exists())
+
+        with self.assertRaisesRegex(
+            ResourcePermissionError, "recovery copy"
+        ):
+            self.session.close()
+
+        self.assertFalse(original.exists())
+
+        recovery_directory = (
+            self.home / ".local" / "share"
+            / "nordos" / "recovery"
+        )
+
+        copies = list(
+            recovery_directory.glob(
+                "report.txt.conflict-*.recovery"
+            )
+        )
+
+        self.assertEqual(len(copies), 1)
+        self.assertEqual(
+            copies[0].read_bytes(),
+            b"pending synchronized edit",
+        )
+
+        self.assertEqual(
+            copies[0].stat().st_mode & 0o777,
+            0o600,
+        )
+
+        self.assertFalse(
+            self.adapter.list_connections(
+                self.session.grant
+            )
+        )
+
     def test_sync_rejects_read_access(self):
         response = self.request(
             "capabilities.request",

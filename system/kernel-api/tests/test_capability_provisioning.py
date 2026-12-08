@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 import fcntl
 import json
 import os
@@ -122,6 +123,112 @@ class CapabilityProvisioningTest(unittest.TestCase):
             {call.args[0] for call in close_file.call_args_list},
             {101, 102, 103},
         )
+
+    def test_successful_directory_provisioning(self):
+        documents = self.home / "Documents"
+        documents.mkdir()
+
+        chosen = documents / "project"
+        chosen.mkdir()
+
+        selected = self.mount / "portal-document" / "project"
+        self.authorizer.select_directory.return_value = selected
+
+        self.execution.adapter.original_path = Mock(
+            return_value=chosen
+        )
+
+        target = Path(
+            "/run/nord/user-space/Session/test-id/project"
+        )
+
+        relative = Path("portal-document") / "project"
+
+        with (
+            patch(
+                "nord_user_api.permission_manager.open_relative_directory",
+                return_value=nullcontext(103),
+            ) as open_directory,
+            patch.object(
+                self.manager,
+                "grant_directory_drop",
+                return_value=target,
+            ) as grant,
+            patch.object(
+                self.manager,
+                "grant_file_share",
+            ) as grant_file,
+        ):
+            result = self.manager.provision_capability(
+                self.execution,
+                "directories.read",
+                "directory",
+                "read",
+                "once",
+            )
+
+        self.assertEqual(result, str(target))
+
+        self.authorizer.select_directory.assert_called_once()
+        self.authorizer.select_file.assert_not_called()
+
+        permission = self.authorizer.select_directory.call_args.args[0]
+        self.assertEqual(permission.location, "directories.read")
+        self.assertEqual(permission.filename, "directory; read; once")
+
+        self.execution.adapter.original_path.assert_called_once_with(
+            relative
+        )
+
+        open_directory.assert_called_once_with(
+            self.mount,
+            relative,
+        )
+
+        grant.assert_called_once()
+
+        arguments = grant.call_args.args
+
+        self.assertIs(arguments[0], self.execution)
+        self.assertEqual(arguments[1], chosen)
+        self.assertEqual(arguments[2], 103)
+
+        authorization = arguments[3]
+
+        self.assertEqual(authorization.application, "test.application")
+        self.assertEqual(authorization.session, self.identity.session)
+        self.assertEqual(authorization.path, chosen)
+        self.assertEqual(authorization.decision, 0)
+        self.assertEqual(authorization.access, "read")
+
+        grant_file.assert_not_called()
+
+    def test_denied_directory_selection_never_opens_directory(self):
+        self.authorizer.select_directory.return_value = None
+
+        with (
+            patch(
+                "nord_user_api.permission_manager.open_relative_directory"
+            ) as open_directory,
+            patch.object(
+                self.manager,
+                "grant_directory_drop",
+            ) as grant,
+        ):
+            result = self.manager.provision_capability(
+                self.execution,
+                "directories.read",
+                "directory",
+                "read",
+                "once",
+            )
+
+        self.assertIsNone(result)
+
+        self.authorizer.select_directory.assert_called_once()
+        self.authorizer.select_file.assert_not_called()
+        open_directory.assert_not_called()
+        grant.assert_not_called()
 
     def test_native_picker_home_file_is_granted_through_the_session(self):
         documents = self.home / "Documents"
@@ -312,10 +419,32 @@ class CapabilityProvisioningTest(unittest.TestCase):
 
         self.authorizer.assert_not_called()
 
+    def test_directories_read_authorization(self):
+        self.authorizer.return_value = True
+
+        self.assertTrue(
+            self.manager.authorize_capability(
+                self.identity,
+                "directories.read",
+                "directory",
+                "read",
+                "once",
+            )
+        )
+
+        permission = self.authorizer.call_args.args[0]
+        self.assertEqual(
+            permission.filename,
+            "directory; read; once",
+        )
+
     def test_invalid_capabilities_rejected_before_selection(self):
         invalid_requests = [
             ("Documents.Read", "file", "read", "once"),
             ("documents.read", "directory", "read", "once"),
+            ("directories.read", "file", "read", "once"),
+            ("directories.read", "directory", "write", "once"),
+            ("directories.read", "directory", "read", "persistent"),
             ("documents.read", "file", "write", "once"),
             ("documents.write", "file", "read", "once"),
             ("documents.write", "directory", "write", "once"),
@@ -332,6 +461,7 @@ class CapabilityProvisioningTest(unittest.TestCase):
                 )
 
         self.authorizer.select_file.assert_not_called()
+        self.authorizer.select_directory.assert_not_called()
 
 
 class SessionBrokerCapabilityTest(unittest.TestCase):
@@ -399,6 +529,31 @@ class SessionBrokerCapabilityTest(unittest.TestCase):
             self.execution,
             "documents.read",
             "file",
+            "read",
+            "once",
+        )
+
+    def test_authorized_directory_capability_provisioned(self):
+        target = (
+            "/run/nord/user-space/Session/test-id/project"
+        )
+
+        self.provision.return_value = target
+
+        response = self.request(
+            capability="directories.read",
+            resource={"kind": "directory"},
+        )
+
+        self.assertTrue(response["ok"])
+        self.assertTrue(response["result"]["approved"])
+        self.assertTrue(response["result"]["provisioned"])
+        self.assertEqual(response["result"]["path"], target)
+
+        self.provision.assert_called_once_with(
+            self.execution,
+            "directories.read",
+            "directory",
             "read",
             "once",
         )

@@ -26,7 +26,6 @@ ALLOWED_OPERATIONS = {
         "resource", "access", "duration"
     },
     "documents.session": {"version", "operation"},
-    "documents.session": {"version", "operation"},
     "documents.commit": {"version", "operation", "document_id"},
     "documents.folders": {
         "version", "operation", "folder"
@@ -41,6 +40,9 @@ ALLOWED_OPERATIONS = {
     "documents.export_text": {
         "version", "operation", "folder",
         "filename", "text"
+    },
+    "documents.delete": {
+        "version", "operation", "folder", "filename"
     },
 }
 
@@ -165,20 +167,6 @@ class SessionBroker:
                     "result": {"documents": documents, "revoked_permission_ids": manager.revoked_document_permission_ids(self._execution)},
                 }
 
-            if operation == "documents.session":
-                if self._execution is None:
-                    return failure("Resource execution unavailable.")
-
-                manager = self._user_api.permission_manager
-                documents = manager.persistent_document_catalog(
-                    self._execution
-                )
-
-                return {
-                    "version": API_VERSION,
-                    "ok": True,
-                    "result": {"documents": documents, "revoked_permission_ids": manager.revoked_document_permission_ids(self._execution)},
-                }
 
             if operation == "documents.commit":
                 if self._execution is None:
@@ -273,15 +261,6 @@ class SessionBroker:
                                 result["permission_id"] = document["permission_id"]
                                 break
 
-                    if request.get("capability") == "documents.sync":
-                        catalog = manager.persistent_document_catalog(
-                            self._execution
-                        )
-
-                        for document in catalog:
-                            if document["path"] == result["path"]:
-                                result["permission_id"] = document["permission_id"]
-                                break
 
                 return {"version": API_VERSION, "ok": True, "result": result}
 

@@ -4,7 +4,12 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 from .document_writeback import DocumentTarget
-from .file_transfer import open_relative_file, selected_file
+from .directory_permissions import selected_directory
+from .file_transfer import (
+    open_relative_directory,
+    open_relative_file,
+    selected_file,
+)
 from .virtual_user_space import VirtualUserSpace
 
 from .permissions import PermissionRequest
@@ -209,48 +214,6 @@ class PermissionManager:
                 "Could not reconcile persistent application permissions."
             ) from error
 
-    def persistent_document_catalog(self, execution):
-        """Expose authorized session copies, never original host paths."""
-
-        documents = getattr(execution, "provisioned_documents", {})
-        permissions = self._registry().list_permissions(
-            execution.identity.application
-        )
-
-        result = []
-        seen = set()
-
-        for permission in permissions:
-            if (
-                permission["capability"] != "documents.sync"
-                or permission["resource_kind"] != "file"
-                or permission["access"] not in ("write", "read_write")
-                or permission["lifetime"] != "persistent"
-                or permission["state"] != "active"
-                or permission["connection_id"] is not None
-            ):
-                continue
-
-            original = Path(permission["resource_scope"])
-            target = documents.get(original)
-
-            if target is None or original in seen:
-                continue
-
-            target = Path(target)
-
-            if target.parent.parent != VirtualUserSpace.SESSION:
-                continue
-
-            seen.add(original)
-
-            result.append({
-                "permission_id": str(permission["id"]),
-                "document_id": target.parent.name,
-                "path": str(target),
-            })
-
-        return result
 
     def persistent_document_catalog(self, execution):
         """Expose authorized session copies, never original host paths."""
@@ -427,24 +390,36 @@ class PermissionManager:
         ):
             return False
 
-        # Writable session access is restricted to private working copies.
-        if (
-            resource_kind != "file"
-            or access not in ("read", "write")
-            or duration != "once"
-            or (
-                access == "write"
-                and capability not in ("documents.write", "documents.sync")
-            )
-            or (
-                capability in ("documents.write", "documents.sync")
-                and access != "write"
-            )
-            or (
-                capability in ("documents.read", "documents.import")
-                and access != "read"
-            )
-        ):
+        # Directory access is limited to one-time read-only snapshots.
+        if resource_kind == "directory":
+            if not (
+                capability == "directories.read"
+                and access == "read"
+                and duration == "once"
+            ):
+                return False
+
+        elif resource_kind == "file":
+            if (
+                capability == "directories.read"
+                or access not in ("read", "write")
+                or duration != "once"
+                or (
+                    access == "write"
+                    and capability not in ("documents.write", "documents.sync")
+                )
+                or (
+                    capability in ("documents.write", "documents.sync")
+                    and access != "write"
+                )
+                or (
+                    capability in ("documents.read", "documents.import")
+                    and access != "read"
+                )
+            ):
+                return False
+
+        else:
             return False
 
         permission = PermissionRequest(
@@ -706,6 +681,38 @@ class PermissionManager:
             execution.identity
         ).home_projection(self._home, copies)
 
+    def revoke_deleted_document_permissions(self, folder, filename):
+        """Invalidate individual grants before permanent deletion."""
+
+        from .documents import component
+
+        relative = Path("Documents")
+
+        if folder:
+            for part in folder.split("/"):
+                relative /= component(part)
+
+        relative /= component(filename)
+
+        home = self._home.resolve(strict=True)
+
+        scopes = {
+            str(home / relative),
+            str(self._home.absolute() / relative),
+        }
+
+        alias = Path("/home") / home.name
+
+        try:
+            if alias.resolve(strict=True) == home:
+                scopes.add(str(alias / relative))
+        except OSError:
+            pass
+
+        return self._registry().revoke_document_permissions(
+            sorted(scopes)
+        )
+
     def revoke_document_permission(self, application, identifier):
         """Trusted host-side document permission revocation."""
 
@@ -767,31 +774,45 @@ class PermissionManager:
     ):
         """Provision session access to a selected file or its private copy."""
 
-        if (
-            execution is None
-            or resource_kind != "file"
-            or access not in ("read", "write")
-            or (
-                duration != "once"
-                and not (
-                    duration == "persistent"
-                    and capability == "documents.sync"
-                    and access == "write"
+        if execution is None:
+            return None
+
+        if resource_kind == "directory":
+            if not (
+                capability == "directories.read"
+                and access == "read"
+                and duration == "once"
+            ):
+                return None
+
+        elif resource_kind == "file":
+            if (
+                capability == "directories.read"
+                or access not in ("read", "write")
+                or (
+                    duration != "once"
+                    and not (
+                        duration == "persistent"
+                        and capability == "documents.sync"
+                        and access == "write"
+                    )
                 )
-            )
-            or (
-                access == "write"
-                and capability not in ("documents.write", "documents.sync")
-            )
-            or (
-                capability in ("documents.write", "documents.sync")
-                and access != "write"
-            )
-            or (
-                capability in ("documents.read", "documents.import")
-                and access != "read"
-            )
-        ):
+                or (
+                    access == "write"
+                    and capability not in ("documents.write", "documents.sync")
+                )
+                or (
+                    capability in ("documents.write", "documents.sync")
+                    and access != "write"
+                )
+                or (
+                    capability in ("documents.read", "documents.import")
+                    and access != "read"
+                )
+            ):
+                return None
+
+        else:
             return None
 
         identity = execution.identity
@@ -819,11 +840,18 @@ class PermissionManager:
 
         persistent_request = duration == "persistent"
 
-        select = getattr(
-            self._authorizer,
-            "select_persistent_file" if persistent_request else "select_file",
-            None,
-        )
+        if resource_kind == "directory":
+            select = getattr(
+                self._authorizer,
+                "select_directory",
+                None,
+            )
+        else:
+            select = getattr(
+                self._authorizer,
+                "select_persistent_file" if persistent_request else "select_file",
+                None,
+            )
 
         if not callable(select):
             return None
@@ -859,6 +887,53 @@ class PermissionManager:
 
             if mount != expected or not path.is_absolute():
                 return None
+
+            if resource_kind == "directory":
+                if path.is_relative_to(mount):
+                    relative = path.relative_to(mount)
+
+                    if not relative.parts or ".." in relative.parts:
+                        return None
+
+                    original = Path(
+                        execution.adapter.original_path(relative)
+                    )
+
+                    # Verify that the original selection belongs to
+                    # an approved personal directory and has no
+                    # symbolic-link components.
+                    with selected_directory(self._home, original):
+                        pass
+
+                    # Use the portal descriptor, not the original
+                    # host filesystem path, for the actual snapshot.
+                    selection = open_relative_directory(
+                        mount, relative
+                    )
+                    path = original
+
+                else:
+                    selection = selected_directory(
+                        self._home, path
+                    )
+
+                with selection as descriptor:
+                    authorization = FileShareAuthorization(
+                        identity.application,
+                        identity.session,
+                        path,
+                        0,
+                        "read",
+                    )
+
+                    target = self.grant_directory_drop(
+                        execution,
+                        path,
+                        descriptor,
+                        authorization,
+                    )
+
+                return str(target) if target is not None else None
 
             if capability == "documents.import":
                 if path.is_relative_to(mount):

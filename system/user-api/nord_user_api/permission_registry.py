@@ -464,6 +464,51 @@ class PermissionRegistry:
             finally:
                 connection.close()
 
+    def revoke_document_permissions(self, resource_scopes):
+        """Revoke individual permissions for a deleted document."""
+
+        scopes = tuple(dict.fromkeys(resource_scopes))
+
+        if not scopes or any(
+            not isinstance(scope, str)
+            or not Path(scope).is_absolute()
+            or chr(0) in scope
+            for scope in scopes
+        ):
+            raise PermissionRegistryError(
+                "Invalid document permission scope."
+            )
+
+        placeholders = ", ".join("?" for _ in scopes)
+
+        with self._lock:
+            connection = self._connect()
+
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+
+                cursor = connection.execute(f"""
+                    UPDATE permissions
+                    SET state = 'revoked',
+                        revoked_at = ?
+                    WHERE capability = 'documents.sync'
+                      AND resource_kind = 'file'
+                      AND resource_scope IN ({placeholders})
+                      AND lifetime = 'persistent'
+                      AND connection_id IS NULL
+                      AND state = 'active'
+                """, (time.time(), *scopes))
+
+                connection.commit()
+                return cursor.rowcount
+
+            except Exception:
+                connection.rollback()
+                raise
+
+            finally:
+                connection.close()
+
     def revoke_connection(self, connection_id):
         """Revoke all active permission records for a resource connection."""
 
