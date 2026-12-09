@@ -53,27 +53,5 @@ exec systemd-run \
     --setenv=XDG_CURRENT_DESKTOP=NordOS \
     --setenv=LIBSEAT_BACKEND=seatd \
     --setenv=WAYLAND_DISPLAY=wayland-0 \
-    /usr/bin/dbus-run-session -- /bin/sh -c '
-        READY="$(mktemp "$XDG_RUNTIME_DIR/ready.XXXXXX")"
-
-        /usr/bin/nord-wayland \
-            --socket wayland-0 \
-            --drm-device /dev/dri/card0 \
-            --ready-fd 3 3>"$READY" &
-
-        PID=$!
-        trap "kill $PID 2>/dev/null; rm -f $READY" EXIT
-
-        COUNT=0
-
-        while [ ! -s "$READY" ]; do
-            kill -0 "$PID" 2>/dev/null || exit 1
-            COUNT=$((COUNT + 1))
-            [ "$COUNT" -lt 30 ] || exit 1
-            sleep 1
-        done
-
-        /ApplicationSpace/NordOS/Applications/NordToolkitGallery/nord-toolkit-gallery &
-
-        wait "$PID"
-    '
+    /usr/bin/dbus-run-session -- \
+    /usr/bin/python3 /usr/libexec/nord-shell-session.py
