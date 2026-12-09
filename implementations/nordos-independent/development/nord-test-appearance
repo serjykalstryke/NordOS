@@ -1,0 +1,32 @@
+#!/bin/sh
+set -eu
+
+case "$1" in
+    Boreal|Arctic|Tundra) ;;
+    *) exit 1 ;;
+esac
+
+case "$2" in
+    Light|Dark) ;;
+    *) exit 1 ;;
+esac
+
+DIR="/UserSpace/Home/nordtest/.nord-wayland-test-config/nordos"
+TEMP="$(mktemp "$DIR/appearance.XXXXXX")"
+
+{
+    printf 'Palette=%s\n' "$1"
+    printf 'Mode=%s\n' "$2"
+
+    if [ "${3:-image}" = solid ]; then
+        printf 'Wallpaper=\n'
+    else
+        printf 'Wallpaper=/ApplicationSpace/NordOS/System/Resources/Wallpapers/diagnostic.bmp\n'
+    fi
+} > "$TEMP"
+
+chown nordtest:nordtest "$TEMP"
+chmod 600 "$TEMP"
+mv "$TEMP" "$DIR/appearance.conf"
+
+echo "PASS: $1 $2 appearance selected"

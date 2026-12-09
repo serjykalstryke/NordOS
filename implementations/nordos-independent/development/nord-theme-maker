@@ -1,0 +1,48 @@
+#!/bin/sh
+set -eu
+
+PALETTE=Boreal
+MODE=Light
+WALLPAPER=image
+
+while true; do
+    clear
+
+    echo "================================"
+    echo "       NORD THEME MAKER"
+    echo "================================"
+    echo
+    echo "Palette:    $PALETTE"
+    echo "Appearance: $MODE"
+    echo "Background: $WALLPAPER"
+    echo
+    echo "1. Boreal Light"
+    echo "2. Boreal Dark"
+    echo "3. Arctic Light"
+    echo "4. Arctic Dark"
+    echo "5. Tundra Light"
+    echo "6. Tundra Dark"
+    echo "7. Diagnostic wallpaper"
+    echo "8. Theme-derived background"
+    echo "0. Exit"
+    echo
+
+    printf "Select: "
+    read -r CHOICE || exit 0
+
+    case "$CHOICE" in
+        1) PALETTE=Boreal; MODE=Light ;;
+        2) PALETTE=Boreal; MODE=Dark ;;
+        3) PALETTE=Arctic; MODE=Light ;;
+        4) PALETTE=Arctic; MODE=Dark ;;
+        5) PALETTE=Tundra; MODE=Light ;;
+        6) PALETTE=Tundra; MODE=Dark ;;
+        7) WALLPAPER=image ;;
+        8) WALLPAPER=solid ;;
+        0) exit 0 ;;
+        *) continue ;;
+    esac
+
+    /root/nord-test-appearance \
+        "$PALETTE" "$MODE" "$WALLPAPER"
+done
