@@ -327,5 +327,304 @@ class NativePublisherTest(unittest.TestCase):
             )
 
 
+    def test_targeted_provisioning_after_publication(self):
+        import json
+        import shutil
+
+        from nord_user_api.discovery import provision
+
+        self.publish()
+
+        # Publish a second verified application to ensure
+        # targeted provisioning does not expose unrelated apps.
+        second = self.staging / "Other.app"
+
+        shutil.copytree(
+            self.staging / "Editor.app",
+            second
+        )
+
+        manifest = second / "Contents/Info.plist"
+        data = plistlib.loads(manifest.read_bytes())
+
+        data["TypewriterID"] = "nord.other"
+        data["CFBundleDisplayName"] = "Other"
+
+        manifest.write_bytes(plistlib.dumps(data))
+
+        snapshot, receipt = prepare_snapshot(
+            self.staging,
+            second.name,
+            self.quarantine,
+            os.getuid()
+        )
+
+        publish_snapshot(
+            self.quarantine,
+            self.applications,
+            snapshot.name,
+            receipt["sha256"],
+            owner=os.getuid()
+        )
+
+        self.home.mkdir()
+
+        with patch(
+            "nord_user_api.backends._TRUSTED_UID",
+            os.getuid()
+        ):
+            api = UserAPI(
+                home=self.home,
+                application_space=self.space
+            )
+
+            self.assertEqual(
+                set(api.installed_applications()),
+                {"nord.editor", "nord.other"}
+            )
+
+            self.assertEqual(
+                api.discover_applications(), []
+            )
+
+            provision(api, "nord.editor")
+
+            applications = api.discover_applications()
+
+            self.assertEqual(
+                [app["id"] for app in applications],
+                ["nord.editor"]
+            )
+
+            pointers = list(
+                (self.home / "Applications").glob("*.nord")
+            )
+
+            self.assertEqual(len(pointers), 1)
+
+            self.assertEqual(
+                json.loads(pointers[0].read_text()),
+                {
+                    "format": 1,
+                    "application": "nord.editor"
+                }
+            )
+
+            self.assertFalse(
+                pointers[0].stat().st_mode & 0o111
+            )
+
+            # Repeating the request is idempotent.
+            provision(api, "nord.editor")
+
+            self.assertEqual(
+                len(list(
+                    (self.home / "Applications").glob("*.nord")
+                )),
+                1
+            )
+
+            # Background reconciliation respects history.
+            pointers[0].unlink()
+
+            provision(api)
+
+            self.assertEqual(
+                [app["id"] for app in api.discover_applications()],
+                ["nord.other"]
+            )
+
+            # An explicit user request may restore a pointer.
+            provision(api, "nord.editor")
+
+            self.assertEqual(
+                {
+                    app["id"]
+                    for app in api.discover_applications()
+                },
+                {"nord.editor", "nord.other"}
+            )
+
+    def test_targeted_provisioning_rejects_unknown_application(self):
+        from nord_user_api.discovery import provision
+
+        self.home.mkdir()
+
+        api = UserAPI(
+            home=self.home,
+            application_space=self.space
+        )
+
+        with self.assertRaises(RuntimeError):
+            provision(api, "nord.missing")
+
+        self.assertEqual(api.discover_applications(), [])
+
+    def test_targeted_provisioning_rejects_invalid_identity(self):
+        from nord_user_api.discovery import provision
+
+        self.home.mkdir()
+
+        api = UserAPI(
+            home=self.home,
+            application_space=self.space
+        )
+
+        with self.assertRaises(ValueError):
+            provision(api, "../invalid")
+
+        self.assertFalse(
+            (self.home / "Applications").exists()
+        )
+
+    def test_targeted_provisioning_rejects_tampered_payload(self):
+        from nord_user_api.discovery import provision
+
+        payload = self.publish()
+
+        launcher = payload / "Contents/MacOS/launch"
+
+        launcher.chmod(0o755)
+        launcher.write_text("tampered")
+        launcher.chmod(0o555)
+
+        self.home.mkdir()
+
+        with patch(
+            "nord_user_api.backends._TRUSTED_UID",
+            os.getuid()
+        ):
+            api = UserAPI(
+                home=self.home,
+                application_space=self.space
+            )
+
+            with self.assertRaises(RuntimeError):
+                provision(api, "nord.editor")
+
+            self.assertEqual(
+                api.discover_applications(), []
+            )
+
+
+    def test_provisioning_api(self):
+        import contextlib
+        import io
+
+        self.publish()
+        self.home.mkdir()
+
+        with patch(
+            "nord_user_api.backends._TRUSTED_UID",
+            os.getuid()
+        ), patch(
+            "nord_user_api.api.assert_application_caller"
+        ):
+            api = UserAPI(
+                home=self.home,
+                application_space=self.space
+            )
+
+            request = {
+                "version": 1,
+                "operation": "applications.provision",
+                "application": "nord.editor",
+            }
+
+            output = io.StringIO()
+
+            with contextlib.redirect_stdout(output):
+                result = api.request(request)
+
+            self.assertEqual(output.getvalue(), "")
+
+            self.assertEqual(result, {
+                "application": "nord.editor",
+                "status": "provisioned",
+            })
+
+            self.assertEqual(
+                api.request(request),
+                {
+                    "application": "nord.editor",
+                    "status": "already_registered",
+                }
+            )
+
+            applications = api.request({
+                "version": 1,
+                "operation": "applications.discover",
+            })
+
+            self.assertEqual(
+                [app["id"] for app in applications],
+                ["nord.editor"]
+            )
+
+    def test_provisioning_api_rejects_administrative_caller(self):
+        from nord_user_api.api import APIError
+        from nord_user_api.trust import TrustError
+
+        self.home.mkdir()
+
+        api = UserAPI(
+            home=self.home,
+            application_space=self.space
+        )
+
+        with patch(
+            "nord_user_api.api.assert_application_caller",
+            side_effect=TrustError("Administrative caller.")
+        ):
+            with self.assertRaises(APIError):
+                api.request({
+                    "version": 1,
+                    "operation": "applications.provision",
+                    "application": "nord.editor",
+                })
+
+        self.assertFalse(
+            (self.home / "Applications").exists()
+        )
+
+    def test_provisioning_api_rejects_invalid_requests(self):
+        from nord_user_api.api import APIError
+
+        self.home.mkdir()
+
+        api = UserAPI(
+            home=self.home,
+            application_space=self.space
+        )
+
+        invalid = [
+            {},
+            {"application": None},
+            {"application": ""},
+            {"application": "../editor"},
+            {"application": 42},
+            {
+                "application": "nord.editor",
+                "payload": "/tmp/untrusted"
+            },
+        ]
+
+        with patch(
+            "nord_user_api.api.assert_application_caller"
+        ):
+            for fields in invalid:
+                with self.subTest(fields=fields):
+                    with self.assertRaises(APIError):
+                        api.request({
+                            "version": 1,
+                            "operation": "applications.provision",
+                            **fields,
+                        })
+
+        self.assertFalse(
+            (self.home / "Applications").exists()
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

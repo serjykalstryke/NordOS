@@ -13,6 +13,10 @@ def main():
     )
 
     commands.add_parser("list")
+    commands.add_parser("discover")
+
+    provision = commands.add_parser("provision")
+    provision.add_argument("application")
     commands.add_parser("environments")
     commands.add_parser("request")
 
@@ -34,13 +38,17 @@ def main():
                 "version": API_VERSION,
                 "operation": {
                     "list": "applications.list",
+                    "discover": "applications.discover",
+                    "provision": "applications.provision",
                     "info": "applications.info",
                     "launch": "applications.launch",
                     "environments": "environments.list"
                 }[args.command]
             }
 
-            if args.command in ("info", "launch"):
+            if args.command in (
+                "info", "launch", "provision"
+            ):
                 request["application"] = args.application
 
             if args.command == "launch":
