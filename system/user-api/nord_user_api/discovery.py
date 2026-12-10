@@ -715,8 +715,19 @@ def create_pointer(directory, identifier, name):
         Path(temporary).unlink(missing_ok=True)
 
 
-def provision(api):
-    """Reconcile installed applications for the current user."""
+def provision(api, application_id=None, *, report=print):
+    """Provision verified applications for the current user.
+
+    Without an identity, reconcile newly installed applications.
+    With an identity, provision only the explicitly requested
+    application.
+    """
+
+    if application_id is not None and (
+        not isinstance(application_id, str)
+        or not IDENTIFIER.fullmatch(application_id)
+    ):
+        raise ValueError("Invalid application identity.")
 
     directory = api.home / "Applications"
     directory.mkdir(mode=0o755, exist_ok=True)
@@ -752,10 +763,28 @@ def provision(api):
         catalog = installed_catalog(api)
         existing = api.applications()
 
-        seen.update(existing)
+        if application_id is not None:
+            if application_id not in catalog:
+                raise RuntimeError(
+                    "Application is not installed or its "
+                    "runtime is unavailable."
+                )
+
+            catalog = {
+                application_id: catalog[application_id]
+            }
+
+            seen.update(set(existing) & set(catalog))
+        else:
+            seen.update(existing)
+
+        created = []
 
         for identifier, app in sorted(catalog.items()):
-            if identifier in seen:
+            if identifier in existing:
+                continue
+
+            if application_id is None and identifier in seen:
                 continue
 
             pointer = create_pointer(
@@ -766,7 +795,8 @@ def provision(api):
 
             seen.add(identifier)
 
-            print(f"Created: {pointer.name}")
+            created.append(identifier)
+            report(f"Created: {pointer.name}")
 
         atomic_write(
             history,
@@ -774,8 +804,20 @@ def provision(api):
             mode=0o600
         )
 
-        print(f"Verified installed applications: {len(catalog)}")
-        print("Pointer reconciliation complete.")
+        report(f"Verified installed applications: {len(catalog)}")
+        report("Pointer reconciliation complete.")
+
+        if application_id is not None:
+            return {
+                "application": application_id,
+                "status": (
+                    "provisioned"
+                    if application_id in created
+                    else "already_registered"
+                ),
+            }
+
+        return {"created": created}
 
     finally:
         os.close(lock)
@@ -808,16 +850,23 @@ def main():
 
         print(f"Registered applications: {len(catalog)}")
 
-    elif sys.argv[1:] == ["--provision"]:
+    elif (
+        len(sys.argv) in (2, 3)
+        and sys.argv[1] == "--provision"
+    ):
         if os.geteuid() == 0:
             raise SystemExit("Pointer provisioning must run as the user.")
 
-        provision(UserAPI())
+        application_id = (
+            sys.argv[2] if len(sys.argv) == 3 else None
+        )
+
+        provision(UserAPI(), application_id)
 
     else:
         raise SystemExit(
             "Usage: nord-application-discovery "
-            "--register | --provision"
+            "--register | --provision [application]"
         )
 
     return 0

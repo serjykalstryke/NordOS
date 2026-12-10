@@ -172,6 +172,50 @@ class UserAPI:
 
         return registered
 
+    def discover_applications(self):
+        """Return presentation metadata for registered applications.
+
+        Discovery does not grant execution authority or expose
+        internal launch configuration.
+        """
+
+        def text(record, key, default=""):
+            value = record.get(key, default)
+            return value if isinstance(value, str) else default
+
+        discovered = []
+
+        for identifier, record in self.applications().items():
+            discovered.append({
+                "id": identifier,
+                "name": text(record, "name", identifier),
+                "version": text(record, "version"),
+                "environment": text(record, "environment"),
+                "architecture": text(record, "architecture"),
+                "category": text(record, "category", "Applications"),
+                "icon": text(
+                    record, "icon", "application-x-executable"
+                ),
+                "desktop_id": text(
+                    record, "desktop_id", identifier
+                ),
+                "startup_wm_class": text(
+                    record, "startup_wm_class"
+                ),
+                "runtime_available": bool(
+                    record.get("runtime_available", False)
+                ),
+                "status": "installed",
+            })
+
+        return sorted(
+            discovered,
+            key=lambda app: (
+                app["name"].casefold(),
+                app["id"]
+            )
+        )
+
     def information(self, application_id):
         app = self.applications().get(application_id)
 
@@ -298,6 +342,39 @@ class UserAPI:
                 permission.filename,
                 request["text"]
             )
+
+        if operation == "applications.provision":
+            from .catalog import valid_identifier
+            from .discovery import provision
+
+            try:
+                assert_application_caller()
+            except TrustError as error:
+                raise APIError(str(error)) from error
+
+            if (
+                set(request) != {
+                    "version", "operation", "application"
+                }
+                or not valid_identifier(
+                    request.get("application")
+                )
+            ):
+                raise APIError(
+                    "Invalid application provisioning request."
+                )
+
+            try:
+                return provision(
+                    self,
+                    request["application"],
+                    report=lambda message: None
+                )
+            except (RuntimeError, ValueError, BackendError, OSError) as error:
+                raise APIError(str(error)) from error
+
+        if operation == "applications.discover":
+            return self.discover_applications()
 
         if operation == "applications.list":
             return list(self.applications().values())
