@@ -54,6 +54,15 @@ int main(int argc, char** argv)
     const std::string directory = argv[3];
     const std::string filename = argv[4];
 
+    const bool installing =
+        operation == "applications.install";
+
+    const bool publishing =
+        operation == "applications.publish";
+
+    const bool administrative =
+        installing || publishing;
+
     const bool exporting =
         operation == "documents.export_text";
 
@@ -83,8 +92,9 @@ int main(int argc, char** argv)
     const bool importCapability =
         capability && directory == "documents.import";
 
-    if (!exporting && !sharing && !capability &&
-        operation != "documents.folders" && !deleting)
+    if (!administrative && !exporting && !sharing &&
+        !capability && operation != "documents.folders" &&
+        !deleting)
         return 2;
 
     ui::Application app(argc, argv);
@@ -93,7 +103,11 @@ int main(int argc, char** argv)
 
     ui::Window window;
 
-    window.setTitle("User Space permission");
+    window.setTitle(
+        administrative
+            ? "Application installation"
+            : "User Space permission"
+    );
     window.setAlwaysOnTop(true);
     window.setSkipTaskbar(true);
 
@@ -116,7 +130,9 @@ int main(int argc, char** argv)
     heading->setLayoutHints(fill);
 
     auto* requester = content->addChild<ui::Label>(
-        "Requesting application: " + application
+        (administrative
+            ? "Application: "
+            : "Requesting application: ") + application
     );
 
     requester->setWrap(true);
@@ -126,7 +142,19 @@ int main(int argc, char** argv)
     explanation->setWrap(true);
     explanation->setLayoutHints(fill);
 
-    if (sharing) {
+    if (installing) {
+        heading->setText("Install this application?");
+        explanation->setText(
+            "The package will be installed into the protected "
+            "NordOS Application Space."
+        );
+    } else if (publishing) {
+        heading->setText("Make this application available?");
+        explanation->setText(
+            "The application will become available through "
+            "the NordOS application catalog."
+        );
+    } else if (sharing) {
         heading->setText("Share this file?");
         explanation->setText("Choose how this application may access your file.");
     } else if (exporting) {
@@ -170,19 +198,24 @@ int main(int argc, char** argv)
     }
 
     auto* location = content->addChild<ui::Label>(
-        capability
-            ? "Capability: " + directory
-            : "Location: " + directory
+        administrative
+            ? directory
+            : capability
+                ? "Capability: " + directory
+                : "Location: " + directory
     );
 
     location->setWrap(true);
     location->setLayoutHints(fill);
 
-    if (exporting || sharing || capability || deleting) {
+    if (administrative || exporting || sharing ||
+        capability || deleting) {
         auto* name = content->addChild<ui::Label>(
-            capability
-                ? "Requested access: " + filename
-                : "Document: " + filename
+            administrative
+                ? filename
+                : capability
+                    ? "Requested access: " + filename
+                    : "Document: " + filename
         );
 
         name->setWrap(true);
@@ -214,6 +247,13 @@ int main(int argc, char** argv)
         );
     }
 
+    if (administrative) {
+        note->setText(
+            "This decision applies only to the displayed transaction. "
+            "Installation does not grant access to personal files."
+        );
+    }
+
     note->setWrap(true);
     note->setLayoutHints(fill);
 
@@ -222,11 +262,15 @@ int main(int argc, char** argv)
     actions->setSpacing(10);
 
     auto* deny = actions->addChild<ui::DialogButton>(
-        "Don't allow"
+        administrative ? "Cancel" : "Don't allow"
     );
 
     auto* allow = actions->addChild<ui::DialogButton>(
-        deleting
+        installing
+            ? "Install"
+            : publishing
+            ? "Publish"
+            : deleting
             ? "Delete permanently"
             : synchronizedCapability
             ? "Allow synchronization once"
@@ -295,7 +339,7 @@ int main(int argc, char** argv)
     );
 
     window.setContentView(std::move(content));
-    window.resize({460, 0});
+    window.resize({administrative ? 560 : 460, 0});
     window.setFitsContentHeight(true);
 
     const auto showPermission = [&] {
